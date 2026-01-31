@@ -3,13 +3,16 @@ import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { transportService } from '../firebase';
 import { MasterData } from '../types';
+import { ToastType } from './Toast';
 
 interface Props {
   currentData: MasterData;
   onLocalUpdate?: (newData: MasterData) => void;
+  onRefresh?: () => void;
+  onNotify?: (message: string, type: ToastType) => void;
 }
 
-const MasterDataUpload: React.FC<Props> = ({ currentData, onLocalUpdate }) => {
+const MasterDataUpload: React.FC<Props> = ({ currentData, onLocalUpdate, onRefresh, onNotify }) => {
   const [loading, setLoading] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [addingTo, setAddingTo] = useState<string | null>(null);
@@ -54,9 +57,9 @@ const MasterDataUpload: React.FC<Props> = ({ currentData, onLocalUpdate }) => {
         
         setDraftData(newData);
         setHasChanges(true);
-        alert('تم دمج البيانات بنجاح. يرجى الضغط على حفظ التعديلات النهائية.');
+        onNotify?.('تم تحليل الملف ودمج البيانات، يرجى حفظ التعديلات', 'info');
       } catch (err) {
-        alert('خطأ في معالجة الملف');
+        onNotify?.('خطأ في قراءة ملف الإكسيل', 'error');
       } finally {
         setLoading(false);
       }
@@ -93,14 +96,13 @@ const MasterDataUpload: React.FC<Props> = ({ currentData, onLocalUpdate }) => {
   const saveAllChanges = async () => {
     setLoading(true);
     try {
-      // تحديث محلي فوري
       if (onLocalUpdate) onLocalUpdate(draftData);
-      
       await transportService.saveMasterData(draftData);
       setHasChanges(false);
-      alert('تم حفظ التعديلات في أعمدة مستقلة بنجاح');
+      if (onRefresh) onRefresh();
+      onNotify?.('تم حفظ قوائم البيانات بنجاح في السحابة', 'success');
     } catch (e) {
-      alert('فشل الحفظ');
+      onNotify?.('فشل حفظ البيانات الأساسية', 'error');
     } finally {
       setLoading(false);
     }

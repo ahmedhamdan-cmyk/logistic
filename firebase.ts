@@ -1,5 +1,6 @@
 
-// استبدل الرابط أدناه برابط الـ Web App الخاص بك بعد عمل Deploy
+// ملاحظة هامة: يجب أن يكون الرابط أدناه هو رابط الـ Web App الخاص بك من Google Apps Script
+// تأكد من عمل "New Deployment" واختيار الوصول لـ (Anyone)
 const GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbyV761Mc3kJoxVsHvfZlUnmvk82iQ_I4Ap2ViPg-StQzSy-pB3Q3Y1cYNW7IxmqLjJHrg/exec";
 
 // تحويل البيانات من أسماء الأعمدة (سواء بالعربي أو الإنجليزي) لتوافق التطبيق
@@ -35,14 +36,29 @@ const mapRelease = (item: any) => ({
 export const transportService = {
   async getAllData() {
     try {
-      const response = await fetch(GOOGLE_SHEETS_URL, {
+      // إضافة كاسر للتخزين المؤقت لضمان الحصول على أحدث البيانات وتجنب أخطاء الشبكة المتكررة
+      const urlWithCacheBuster = `${GOOGLE_SHEETS_URL}?t=${Date.now()}`;
+      
+      const response = await fetch(urlWithCacheBuster, {
         method: 'GET',
-        redirect: 'follow'
+        headers: {
+          'Accept': 'application/json',
+        }
       });
       
-      if (!response.ok) throw new Error(`Server returned ${response.status}`);
+      if (!response.ok) {
+        throw new Error(`خطأ من الخادم: ${response.status}`);
+      }
 
-      const rawData = await response.json();
+      const textData = await response.text();
+      let rawData;
+      try {
+        rawData = JSON.parse(textData);
+      } catch (parseError) {
+        console.error("Failed to parse JSON:", textData);
+        throw new Error("البيانات المستلمة ليست بتنسيق JSON صحيح. تأكد من نشر Script كـ Web App.");
+      }
+
       const master = rawData.masterData || {};
       
       const parseList = (engKey: string) => {
@@ -66,8 +82,11 @@ export const transportService = {
         }
       };
     } catch (e: any) {
-      console.error("Fetch Error:", e);
-      throw new Error("تأكد من تفعيل Web App في جوجل شيت وتحديد الوصول لـ (Anyone).");
+      console.error("TransportService Error:", e);
+      if (e.message === 'Failed to fetch') {
+        throw new Error("فشل الاتصال: تأكد من نشر الـ Script كـ Web App وتعيين الوصول لـ (Anyone).");
+      }
+      throw e;
     }
   },
 
@@ -79,7 +98,24 @@ export const transportService = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'add_transport', ...record })
       });
-    } catch (e) { throw e; }
+    } catch (e) { 
+      console.error("Add Record Error:", e);
+      throw new Error("فشل إرسال البيانات للجدول.");
+    }
+  },
+
+  async updateRecord(record: any) {
+    try {
+      await fetch(GOOGLE_SHEETS_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'update_transport', ...record })
+      });
+    } catch (e) { 
+      console.error("Update Record Error:", e);
+      throw new Error("فشل تحديث البيانات في الجدول.");
+    }
   },
 
   async updateRecordStatus(id: string, status: string) {
@@ -102,7 +138,6 @@ export const transportService = {
     } catch (e) { console.error(e); }
   },
 
-  // Add deleteRelease method to handle removal of release records from Google Sheets
   async deleteRelease(id: string) {
     try {
       await fetch(GOOGLE_SHEETS_URL, {

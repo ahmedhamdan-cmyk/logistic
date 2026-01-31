@@ -3,12 +3,14 @@ import React, { useState, useMemo } from 'react';
 import { Release, TransportRecord, MasterData } from '../types';
 import { transportService } from '../firebase';
 import AutocompleteInput from './AutocompleteInput';
+import { ToastType } from './Toast';
 
 interface Props {
   releases: Release[];
   records: TransportRecord[];
   masterData: MasterData;
-  // Added onLocalAdd prop to match usage in App.tsx and fix TypeScript error
+  onRefresh?: () => void;
+  onNotify?: (message: string, type: ToastType) => void;
   onLocalAdd?: (newReleases: Release[]) => void;
   onSave?: () => void;
 }
@@ -18,7 +20,7 @@ interface Distribution {
   quantity: number;
 }
 
-const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLocalAdd, onSave }) => {
+const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRefresh, onNotify, onLocalAdd, onSave }) => {
   const [header, setHeader] = useState({
     releaseNo: '',
     orderNo: '',
@@ -54,28 +56,16 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLoc
     
     const invalid = distributions.some(d => !d.siteName || d.quantity <= 0);
     if (invalid || !header.releaseNo || !header.orderNo || !header.goodsType) {
-      alert('يرجى ملء كافة البيانات والتأكد من الكميات');
+      onNotify?.('يرجى ملء كافة البيانات والتأكد من الكميات قبل الحفظ', 'warning');
       return;
     }
 
     setLoading(true);
     try {
-      // Execute the bulk add operation
       await transportService.addReleasesBulk(header, distributions);
-      
-      // Update local state immediately for better UX
-      if (onLocalAdd) {
-        const newItems: Release[] = distributions.map(dist => ({
-          ...header,
-          siteName: dist.siteName,
-          totalQuantity: dist.quantity,
-          createdAt: Date.now(),
-          id: `${header.releaseNo}_${dist.siteName}_${Date.now()}`
-        })) as Release[];
-        onLocalAdd(newItems);
-      }
+      if (onRefresh) onRefresh();
+      onNotify?.('تم حفظ الإفراج وتحديث أرصدة المواقع بنجاح', 'success');
 
-      setLoading(false);
       setHeader({
         releaseNo: '',
         orderNo: '',
@@ -85,22 +75,22 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLoc
       });
       setDistributions([{ siteName: '', quantity: 0 }]);
       if (onSave) onSave();
-      alert('تم حفظ الإفراج بنجاح');
     } catch (err) {
+      onNotify?.('حدث خطأ أثناء مزامنة الإفراج مع السحاب', 'error');
+    } finally {
       setLoading(false);
-      alert('حدث خطأ أثناء الحفظ.');
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذا الإفراج؟ سيؤثر هذا على الأرصدة المتاحة.')) {
+    if (window.confirm('هل أنت متأكد من حذف هذا الإفراج؟')) {
       setLoading(true);
       try {
         await transportService.deleteRelease(id);
-        if (onSave) onSave();
-        alert('تم حذف الإفراج بنجاح');
+        if (onRefresh) onRefresh();
+        onNotify?.('تم حذف الإفراج ومزامنة الأرصدة', 'info');
       } catch (err) {
-        alert('حدث خطأ أثناء الحذف');
+        onNotify?.('فشل عملية الحذف', 'error');
       } finally {
         setLoading(false);
       }
@@ -108,7 +98,6 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLoc
   };
 
   const handleEdit = (release: Release) => {
-    // تعبئة النموذج ببيانات الإفراج المختار للتعديل
     setHeader({
       releaseNo: release.releaseNo,
       orderNo: release.orderNo,
@@ -117,15 +106,14 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLoc
       notes: release.notes || ''
     });
     setDistributions([{ siteName: release.siteName, quantity: release.totalQuantity }]);
-    // التمرير لأعلى الصفحة للوصول للنموذج
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    onNotify?.('تم تحميل بيانات الإفراج للتعديل', 'info');
   };
 
   const totalPlannedQuantity = useMemo(() => distributions.reduce((sum, d) => sum + (d.quantity || 0), 0), [distributions]);
 
   return (
     <div className="space-y-12 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-10">
-      {/* نموذج تسجيل الإفراج */}
       <div className="bg-white p-8 rounded-[48px] shadow-2xl border border-gray-100 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-32 h-32 bg-amber-50 rounded-full -mr-16 -mt-16 opacity-50"></div>
         
@@ -192,13 +180,12 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLoc
           <div className="flex justify-end pt-4 border-t border-gray-50">
             <button disabled={loading} className="bg-indigo-600 text-white px-12 py-5 rounded-[28px] font-black hover:bg-indigo-700 transition shadow-2xl shadow-indigo-100 disabled:opacity-50 text-xl flex items-center gap-4 group">
               {loading ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-check-circle text-amber-300 group-hover:rotate-12 transition-transform"></i>}
-              اعتماد الإفراج وتحديث الأرصدة
+              {loading ? 'جاري تحديث السحابة...' : 'اعتماد الإفراج وتحديث الأرصدة'}
             </button>
           </div>
         </form>
       </div>
 
-      {/* سجل الإفراجات */}
       <div className="bg-white rounded-[48px] shadow-xl border border-gray-100 overflow-hidden">
         <div className="p-8 border-b border-gray-50 bg-gray-50/30 flex justify-between items-center">
            <div>
@@ -206,7 +193,7 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLoc
                <i className="fas fa-list-ul text-indigo-500"></i>
                سجل الإفراجات المسجلة
              </h3>
-             <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1 mr-8">مراجعة كافة الإفراجات الموزعة</p>
+             <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1 mr-8">مزامنة البيانات لحظية</p>
            </div>
            <div className="text-xs font-black text-gray-400">إجمالي السجلات: {releases.length}</div>
         </div>
@@ -231,7 +218,7 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLoc
                 </tr>
               ) : (
                 [...releases].reverse().map((rel, idx) => (
-                  <tr key={idx} className="hover:bg-indigo-50/30 transition-colors">
+                  <tr key={idx} className="hover:bg-indigo-50/30 transition-colors group">
                     <td className="px-8 py-5 font-black text-gray-700">{rel.releaseNo}</td>
                     <td className="px-8 py-5 font-black text-amber-600 bg-amber-50/30">{rel.orderNo}</td>
                     <td className="px-8 py-5 font-bold text-gray-500 text-xs">
@@ -241,18 +228,16 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onLoc
                     <td className="px-8 py-5 font-bold text-gray-600">{rel.goodsType}</td>
                     <td className="px-8 py-5 font-black text-indigo-700 text-lg">{rel.totalQuantity} <span className="text-[10px] font-normal opacity-50">طن</span></td>
                     <td className="px-8 py-5 text-center">
-                      <div className="flex items-center justify-center gap-2">
+                      <div className="flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                         <button 
                           onClick={() => handleEdit(rel)}
                           className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors flex items-center justify-center"
-                          title="تعديل"
                         >
                           <i className="fas fa-edit"></i>
                         </button>
                         <button 
                           onClick={() => handleDelete(rel.id || rel.releaseNo)}
                           className="w-10 h-10 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 transition-colors flex items-center justify-center"
-                          title="حذف"
                         >
                           <i className="fas fa-trash-alt"></i>
                         </button>
