@@ -36,31 +36,17 @@ const mapRelease = (item: any) => ({
 export const transportService = {
   async getAllData() {
     try {
-      // إضافة كاسر للتخزين المؤقت لضمان الحصول على أحدث البيانات وتجنب أخطاء الشبكة المتكررة
       const urlWithCacheBuster = `${GOOGLE_SHEETS_URL}?t=${Date.now()}`;
-      
-      const response = await fetch(urlWithCacheBuster, {
-        method: 'GET',
-        headers: {
-          'Accept': 'application/json',
-        }
-      });
-      
-      if (!response.ok) {
-        throw new Error(`خطأ من الخادم: ${response.status}`);
-      }
-
+      const response = await fetch(urlWithCacheBuster, { method: 'GET', headers: { 'Accept': 'application/json' } });
+      if (!response.ok) throw new Error(`خطأ من الخادم: ${response.status}`);
       const textData = await response.text();
       let rawData;
       try {
         rawData = JSON.parse(textData);
       } catch (parseError) {
-        console.error("Failed to parse JSON:", textData);
-        throw new Error("البيانات المستلمة ليست بتنسيق JSON صحيح. تأكد من نشر Script كـ Web App.");
+        throw new Error("البيانات المستلمة ليست بتنسيق JSON صحيح.");
       }
-
       const master = rawData.masterData || {};
-      
       const parseList = (engKey: string) => {
         const val = master[engKey];
         if (!val) return [];
@@ -81,13 +67,7 @@ export const transportService = {
           goodsTypes: parseList('goodsTypes'),
         }
       };
-    } catch (e: any) {
-      console.error("TransportService Error:", e);
-      if (e.message === 'Failed to fetch') {
-        throw new Error("فشل الاتصال: تأكد من نشر الـ Script كـ Web App وتعيين الوصول لـ (Anyone).");
-      }
-      throw e;
-    }
+    } catch (e: any) { throw e; }
   },
 
   async addRecord(record: any) {
@@ -98,10 +78,7 @@ export const transportService = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'add_transport', ...record })
       });
-    } catch (e) { 
-      console.error("Add Record Error:", e);
-      throw new Error("فشل إرسال البيانات للجدول.");
-    }
+    } catch (e) { throw e; }
   },
 
   async updateRecord(record: any) {
@@ -112,10 +89,7 @@ export const transportService = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'update_transport', ...record })
       });
-    } catch (e) { 
-      console.error("Update Record Error:", e);
-      throw new Error("فشل تحديث البيانات في الجدول.");
-    }
+    } catch (e) { throw e; }
   },
 
   async updateRecordStatus(id: string, status: string) {
@@ -145,10 +119,17 @@ export const transportService = {
         mode: 'no-cors',
         body: JSON.stringify({ action: 'delete_release', id })
       });
-    } catch (e) {
-      console.error(e);
-      throw e;
-    }
+    } catch (e) { throw e; }
+  },
+
+  async updateRelease(record: any) {
+    try {
+      await fetch(GOOGLE_SHEETS_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        body: JSON.stringify({ action: 'update_release', ...record })
+      });
+    } catch (e) { throw e; }
   },
 
   async addReleasesBulk(header: any, distributions: any[]) {
