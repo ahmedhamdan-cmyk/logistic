@@ -1,4 +1,5 @@
 
+
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { transportService } from '../firebase';
@@ -57,6 +58,7 @@ const MasterDataUpload: React.FC<Props> = ({
           return null;
         }).filter(Boolean)));
 
+        // @google/genai fix: Added missing users and items properties to MasterData construction to ensure they are not dropped
         const newData: MasterData = {
           drivers: Array.from(new Set([...(draftData.drivers || []), ...extract(['السائق', 'Driver'])])),
           cars: Array.from(new Set([...(draftData.cars || []), ...extract(['السيارة', 'Car'])])),
@@ -64,7 +66,9 @@ const MasterDataUpload: React.FC<Props> = ({
           unloadingSites: Array.from(new Set([...(draftData.unloadingSites || []), ...extract(['التفريغ', 'Unloading'])])),
           goodsTypes: Array.from(new Set([...(draftData.goodsTypes || []), ...extract(['البضاعة', 'Goods'])])),
           orderNumbers: Array.from(new Set([...(draftData.orderNumbers || []), ...extract(['أمر التوريد', 'Order'])])),
-          contractors: Array.from(new Set([...(draftData.contractors || []), ...extract(['المقاول', 'Contractor'])]))
+          contractors: Array.from(new Set([...(draftData.contractors || []), ...extract(['المقاول', 'Contractor'])])),
+          users: draftData.users || [],
+          items: draftData.items || []
         };
         
         setDraftData(newData);

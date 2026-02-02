@@ -1,164 +1,210 @@
 
-// ملاحظة هامة: يجب أن يكون الرابط أدناه هو رابط الـ Web App الخاص بك من Google Apps Script
-// تأكد من عمل "New Deployment" واختيار الوصول لـ (Anyone)
-const GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbyV761Mc3kJoxVsHvfZlUnmvk82iQ_I4Ap2ViPg-StQzSy-pB3Q3Y1cYNW7IxmqLjJHrg/exec";
+// استبدل هذا الرابط برابط الـ Web App الخاص بك من Google Apps Script بعد عمل Deploy
+const GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbxtkF2WvfLon386Ach6aopHlRxfWHbu4cdMEJXNujqLgsMK39ED3DUyAg1fTW2ADEmwVA/exec";
 
-// تحويل البيانات من أسماء الأعمدة (سواء بالعربي أو الإنجليزي) لتوافق التطبيق
+// دالة مساعدة لفك التشفير أو التعامل مع القيم النصية
+const getSafeVal = (obj: any, keyName: string) => {
+  if (!obj) return '';
+  const keys = Object.keys(obj);
+  const foundKey = keys.find(k => k.trim().toLowerCase() === keyName.toLowerCase());
+  return foundKey ? String(obj[foundKey]).trim() : '';
+};
+
+// تحويل بيانات النقل من تنسيق الشيت إلى تنسيق التطبيق (تم تحديثها لتشمل الحقول الجديدة)
 const mapTransport = (item: any) => ({
-  autoId: String(item['ID'] || item['autoId'] || ''),
-  date: String(item['التاريخ'] || item['date'] || ''),
-  departureTime: String(item['الوقت'] || item['departureTime'] || ''),
-  waybillNo: String(item['البوليصة'] || item['waybillNo'] || ''),
-  contractorName: String(item['المقاول'] || item['contractorName'] || ''),
-  carNumber: String(item['السيارة'] || item['carNumber'] || ''),
-  driverName: String(item['السائق'] || item['driverName'] || ''),
-  driverPhone: String(item['الهاتف'] || item['driverPhone'] || ''),
-  goodsType: String(item['البضاعة'] || item['goodsType'] || ''),
-  orderNo: String(item['أمر التوريد'] || item['orderNo'] || ''),
-  weight: Number(item['الوزن'] || item['weight'] || 0),
-  unloadingSite: String(item['الموقع'] || item['unloadingSite'] || ''),
-  status: item['الحالة'] || item['status'] || 'جاري التنفيذ',
-  notes: String(item['الملاحظات'] || item['notes'] || ''),
-  id: String(item['ID'] || item['autoId'] || '')
+  autoId: String(item['ID'] || ''),
+  date: String(item['التاريخ'] || ''),
+  departureTime: String(item['الوقت'] || ''),
+  carNumber: String(item['السيارة'] || ''),
+  carType: String(item['نوع السيارة'] || ''),
+  driverName: String(item['السائق'] || ''),
+  driverPhone: String(item['الهاتف'] || ''),
+  transportMethod: String(item['طريقة النقل'] || ''),
+  contractorName: String(item['المقاول'] || ''),
+  waybillNo: String(item['البوليصة'] || ''),
+  loadingSite: String(item['مكان التحميل'] || ''),
+  unloadingSite: String(item['الموقع'] || ''),
+  port: String(item['المينا'] || ''),
+  shipName: String(item['المركب'] || ''),
+  loader: String(item['اللودر'] || ''),
+  operationEmployee: String(item['موظف التشغيل'] || ''),
+  warehouseKeeper: String(item['أمين المخزن'] || ''),
+  trustees: String(item['الأمناء'] || ''),
+  supplier: String(item['المورد'] || ''),
+  certificateNo: String(item['رقم الشهادة'] || ''),
+  pieces: Number(item['القطع'] || 0),
+  newContract: String(item['عقد جديد'] || ''),
+  weight: Number(item['الوزن'] || 0),
+  status: item['الحالة'] || 'جاري التنفيذ',
+  goodsType: String(item['البضاعة'] || ''),
+  orderNo: String(item['أمر التوريد'] || ''),
+  notes: String(item['الملاحظات'] || '')
 });
 
+// تحويل بيانات الإفراجات
 const mapRelease = (item: any) => ({
-  releaseNo: String(item['رقم الإفراج'] || item['releaseNo'] || ''),
-  orderNo: String(item['أمر التوريد'] || item['orderNo'] || ''),
-  date: String(item['التاريخ'] || item['date'] || ''),
-  siteName: String(item['الموقع'] || item['siteName'] || ''),
-  goodsType: String(item['البضاعة'] || item['goodsType'] || ''),
-  totalQuantity: Number(item['الكمية'] || item['totalQuantity'] || 0),
-  notes: String(item['الملاحظات'] || item['notes'] || ''),
-  id: String(item['رقم الإفراج'] || item['releaseNo'] || '')
+  releaseNo: String(item['رقم الإفراج'] || ''),
+  orderNo: String(item['أمر التوريد'] || ''),
+  date: String(item['التاريخ'] || ''),
+  siteName: String(item['الموقع'] || ''),
+  goodsType: String(item['البضاعة'] || ''),
+  totalQuantity: Number(item['الكمية'] || 0),
+  notes: String(item['الملاحظات'] || ''),
+  id: String(item['رقم الإفراج'] || '')
 });
+
+// تحديد نوع الخام بناءً على المسمى (صويا أو ذرة)
+const getMaterialKey = (goodsType: string) => {
+  const type = (goodsType || '').toLowerCase();
+  return type.includes('صويا') || type.includes('soy') ? 'soy' : 'maize';
+};
 
 export const transportService = {
   async getAllData() {
     try {
-      const urlWithCacheBuster = `${GOOGLE_SHEETS_URL}?t=${Date.now()}`;
-      const response = await fetch(urlWithCacheBuster, { method: 'GET', headers: { 'Accept': 'application/json' } });
-      if (!response.ok) throw new Error(`خطأ من الخادم: ${response.status}`);
-      const textData = await response.text();
-      let rawData;
-      try {
-        rawData = JSON.parse(textData);
-      } catch (parseError) {
-        throw new Error("البيانات المستلمة ليست بتنسيق JSON صحيح.");
-      }
-      const master = rawData.masterData || {};
-      const parseList = (engKey: string) => {
-        const val = master[engKey];
+      const response = await fetch(`${GOOGLE_SHEETS_URL}?t=${Date.now()}`);
+      if (!response.ok) throw new Error('فشل الاتصال بجوجل شيت');
+      const data = await response.json();
+      
+      const parseList = (val: any) => {
         if (!val) return [];
-        if (Array.isArray(val)) return val.filter(Boolean);
-        try { return JSON.parse(val); } catch(e) { return []; }
-      };
-
-      return {
-        transports: (rawData.transports || []).map(mapTransport),
-        releases: (rawData.releases || []).map(mapRelease),
-        masterData: {
-          drivers: parseList('drivers'),
-          cars: parseList('cars'),
-          contractors: parseList('contractors'),
-          orderNumbers: parseList('orderNumbers'),
-          loadingSites: parseList('loadingSites'),
-          unloadingSites: parseList('unloadingSites'),
-          goodsTypes: parseList('goodsTypes'),
+        try {
+          return typeof val === 'string' ? JSON.parse(val) : val;
+        } catch(e) { 
+          return []; 
         }
       };
-    } catch (e: any) { throw e; }
+
+      const rawUsers = data.users || [];
+      const mappedUsers = rawUsers.map((u: any) => ({
+        name: getSafeVal(u, 'الاسم') || getSafeVal(u, 'name'),
+        pin: getSafeVal(u, 'PIN') || getSafeVal(u, 'pin'),
+        role: (getSafeVal(u, 'الصلاحية') || getSafeVal(u, 'role') || 'viewer').toLowerCase(),
+        allowedMaterials: getSafeVal(u, 'الأصناف المسموحة') || getSafeVal(u, 'allowedMaterials') || 'الكل'
+      })).filter((u: any) => u.pin !== '');
+
+      return {
+        transports: [
+          ...(data.transports_soy || []),
+          ...(data.transports_maize || [])
+        ].map(mapTransport),
+        releases: [
+          ...(data.releases_soy || []),
+          ...(data.releases_maize || [])
+        ].map(mapRelease),
+        masterData: {
+          drivers: parseList(data.masterData?.drivers),
+          cars: parseList(data.masterData?.cars),
+          contractors: parseList(data.masterData?.contractors),
+          orderNumbers: parseList(data.masterData?.orderNumbers),
+          loadingSites: parseList(data.masterData?.loadingSites),
+          unloadingSites: parseList(data.masterData?.unloadingSites),
+          goodsTypes: parseList(data.masterData?.goodsTypes),
+          users: mappedUsers
+        }
+      };
+    } catch (e) { 
+      console.error("Fetch Error:", e);
+      throw e; 
+    }
   },
 
   async addRecord(record: any) {
-    try {
-      await fetch(GOOGLE_SHEETS_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'add_transport', ...record })
-      });
-    } catch (e) { throw e; }
+    const payload = { 
+      action: 'add_transport', 
+      material: getMaterialKey(record.goodsType), 
+      ...record 
+    };
+    await fetch(GOOGLE_SHEETS_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: JSON.stringify(payload)
+    });
   },
 
   async updateRecord(record: any) {
-    try {
-      await fetch(GOOGLE_SHEETS_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'update_transport', ...record })
-      });
-    } catch (e) { throw e; }
+    const payload = { 
+      action: 'update_transport', 
+      material: getMaterialKey(record.goodsType), 
+      ...record 
+    };
+    await fetch(GOOGLE_SHEETS_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: JSON.stringify(payload)
+    });
   },
 
-  async updateRecordStatus(id: string, status: string) {
-    try {
-      await fetch(GOOGLE_SHEETS_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        body: JSON.stringify({ action: 'update_status', id, status })
-      });
-    } catch (e) { console.error(e); }
-  },
-
-  async deleteRecord(id: string) {
-    try {
-      await fetch(GOOGLE_SHEETS_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        body: JSON.stringify({ action: 'delete_transport', id })
-      });
-    } catch (e) { console.error(e); }
-  },
-
-  async deleteRelease(id: string) {
-    try {
-      await fetch(GOOGLE_SHEETS_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        body: JSON.stringify({ action: 'delete_release', id })
-      });
-    } catch (e) { throw e; }
+  async deleteRecord(id: string, goodsType: string) {
+    const payload = { 
+      action: 'delete_transport', 
+      material: getMaterialKey(goodsType), 
+      autoId: id 
+    };
+    await fetch(GOOGLE_SHEETS_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: JSON.stringify(payload)
+    });
   },
 
   async updateRelease(record: any) {
-    try {
-      await fetch(GOOGLE_SHEETS_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        body: JSON.stringify({ action: 'update_release', ...record })
-      });
-    } catch (e) { throw e; }
+    const payload = { 
+      action: 'update_release', 
+      material: getMaterialKey(record.goodsType), 
+      ...record 
+    };
+    await fetch(GOOGLE_SHEETS_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  async deleteRelease(id: string, goodsType: string) {
+    const payload = { 
+      action: 'delete_release', 
+      material: getMaterialKey(goodsType), 
+      id 
+    };
+    await fetch(GOOGLE_SHEETS_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: JSON.stringify(payload)
+    });
   },
 
   async addReleasesBulk(header: any, distributions: any[]) {
-    try {
-      const items = distributions.map(d => ({ ...header, siteName: d.siteName, totalQuantity: d.quantity }));
-      await fetch(GOOGLE_SHEETS_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        body: JSON.stringify({ action: 'add_release_bulk', items })
-      });
-    } catch (e) { throw e; }
+    const items = distributions.map(d => ({ 
+      releaseNo: header.releaseNo,
+      orderNo: header.orderNo,
+      date: header.date,
+      goodsType: header.goodsType,
+      notes: header.notes,
+      siteName: d.siteName, 
+      totalQuantity: d.quantity 
+    }));
+    const payload = { 
+      action: 'add_release_bulk', 
+      material: getMaterialKey(header.goodsType), 
+      items 
+    };
+    await fetch(GOOGLE_SHEETS_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: JSON.stringify(payload)
+    });
   },
 
-  async saveMasterData(config: any) {
-    try {
-      await fetch(GOOGLE_SHEETS_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        body: JSON.stringify({ 
-          action: 'save_master',
-          drivers: JSON.stringify(config.drivers || []),
-          cars: JSON.stringify(config.cars || []),
-          contractors: JSON.stringify(config.contractors || []),
-          orderNumbers: JSON.stringify(config.orderNumbers || []),
-          loadingSites: JSON.stringify(config.loadingSites || []),
-          unloadingSites: JSON.stringify(config.unloadingSites || []),
-          goodsTypes: JSON.stringify(config.goodsTypes || [])
-        })
-      });
-    } catch (e) { throw e; }
+  async saveMasterData(data: any) {
+    const payload = { 
+      action: 'save_master', 
+      ...data 
+    };
+    await fetch(GOOGLE_SHEETS_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: JSON.stringify(payload)
+    });
   }
 };

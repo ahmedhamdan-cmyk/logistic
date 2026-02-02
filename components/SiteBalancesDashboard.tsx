@@ -9,110 +9,136 @@ interface Props {
   lang: string;
 }
 
-const SiteBalancesDashboard: React.FC<Props> = ({ releases, records, t, lang }) => {
-  const consumptionMap = useMemo(() => {
-    const map: Record<string, number> = {};
-    records.forEach(rec => {
-      const key = `${rec.unloadingSite}|||${rec.goodsType}|||${rec.orderNo}`;
-      map[key] = (map[key] || 0) + Number(rec.weight || 0);
-    });
-    return map;
-  }, [records]);
+interface BalanceItem {
+  total: number;
+  consumed: number;
+  site: string;
+  order: string;
+  goods: string;
+  date: string;
+}
 
-  const siteBalance = useMemo(() => {
-    const balance: Record<string, { total: number; consumed: number; date: string }> = {};
+const SiteBalancesDashboard: React.FC<Props> = ({ releases, records, t }) => {
+  const balances = useMemo(() => {
+    const consumption: Record<string, number> = {};
+    records.forEach(r => {
+      const site = r.unloadingSite || '';
+      const order = r.orderNo || '';
+      const key = `${site.trim()}||${order.trim()}`;
+      consumption[key] = (consumption[key] || 0) + Number(r.weight || 0);
+    });
+
+    const bal: Record<string, BalanceItem> = {};
     releases.forEach(rel => {
-      if (!rel.siteName || !rel.orderNo) return;
-      const key = `${rel.siteName}|||${rel.goodsType}|||${rel.orderNo}`;
-      if (!balance[key]) {
-        balance[key] = { 
+      const site = (rel.siteName || '').trim();
+      const order = (rel.orderNo || '').trim();
+      const key = `${site}||${order}`;
+      
+      if (!bal[key]) {
+        bal[key] = { 
           total: 0, 
-          consumed: consumptionMap[key] || 0, 
-          date: rel.date 
+          consumed: consumption[key] || 0, 
+          site: site, 
+          order: order,
+          goods: String(rel.goodsType || ''),
+          date: String(rel.date || '').split('T')[0]
         };
+      } else {
+        // نأخذ أحدث تاريخ متاح في المجموعة
+        if (new Date(rel.date) > new Date(bal[key].date)) {
+          bal[key].date = String(rel.date || '').split('T')[0];
+        }
       }
-      balance[key].total += Number(rel.totalQuantity || 0);
+      bal[key].total += Number(rel.totalQuantity || 0);
     });
-    return balance;
-  }, [releases, consumptionMap]);
 
-  // دالة لتنظيف وتنسيق التاريخ وإزالة الأجزاء الزائدة
-  const formatDisplayDate = (dateStr: string) => {
-    if (!dateStr) return '--';
-    // نأخذ الجزء الأول فقط قبل حرف T أو المسافة لإزالة الوقت والرموز الزائدة
-    const cleanDate = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr.split(' ')[0];
-    return cleanDate;
-  };
+    // تحويل الكائن إلى مصفوفة وتصفية العناصر التي نفذ رصيدها بالكامل
+    return (Object.values(bal) as BalanceItem[]).filter(item => (item.total - item.consumed) > 0);
+  }, [releases, records]);
 
   return (
-    <div className="bg-indigo-900 text-white p-8 rounded-[48px] shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-700 min-h-[500px]">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-10 gap-4">
-        <div>
-          <h3 className="text-2xl font-black mb-1 flex items-center gap-3">
-            <i className="fas fa-chart-line text-green-400"></i>
-            {t.siteBalancesTitle}
-          </h3>
-          <p className="text-indigo-300 text-xs font-bold uppercase tracking-widest">{t.siteBalancesSub}</p>
+    <div className="bg-[#0f172a] text-white p-6 md:p-10 rounded-[40px] shadow-2xl min-h-[500px] border border-white/5 relative overflow-hidden">
+      {/* تأثير خلفية إضافي */}
+      <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-500/5 rounded-full blur-[120px] -mr-48 -mt-48"></div>
+      <div className="absolute bottom-0 left-0 w-64 h-64 bg-indigo-500/5 rounded-full blur-[100px] -ml-32 -mb-32"></div>
+      
+      <div className="flex flex-col md:flex-row items-center justify-between mb-16 relative z-10 gap-6">
+        <div className="flex items-center gap-6">
+          <div className="w-16 h-16 bg-white/5 rounded-3xl flex items-center justify-center border border-white/10 shadow-2xl">
+            <i className="fas fa-layer-group text-3xl text-emerald-400"></i>
+          </div>
+          <div className="text-right md:text-right text-center">
+            <h3 className="text-4xl md:text-5xl font-black tracking-tight mb-2">موقف أرصدة المواقع</h3>
+            <p className="text-xs text-slate-400 font-bold uppercase tracking-[0.4em]">{t.siteBalancesSub}</p>
+          </div>
         </div>
-        <div className="bg-white/10 px-6 py-3 rounded-2xl border border-white/10 backdrop-blur-sm">
-          <span className="text-xs text-indigo-200 font-bold ml-2">{t.activeSitesCount}:</span>
-          <span className="text-lg font-black">{Object.keys(siteBalance).length}</span>
+        
+        <div className="bg-white/5 border border-white/10 px-8 py-4 rounded-[24px] flex items-center gap-3 backdrop-blur-md">
+          <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
+          <span className="text-[11px] font-black text-slate-300 uppercase tracking-widest">تحديث تلقائي مفعل</span>
         </div>
       </div>
-      
-      {Object.keys(siteBalance).length === 0 ? (
-        <div className="flex flex-col items-center justify-center h-64 text-indigo-300 opacity-50">
-          <i className="fas fa-box-open text-5xl mb-4"></i>
-          <p className="font-bold">{t.noReleasesYet}</p>
+
+      {balances.length === 0 ? (
+        <div className="h-96 flex flex-col items-center justify-center text-slate-600 relative z-10">
+          <div className="w-24 h-24 bg-white/5 rounded-full flex items-center justify-center mb-8 border border-white/5">
+            <i className="fas fa-box-open text-4xl opacity-20"></i>
+          </div>
+          <p className="font-black text-2xl text-slate-400">لا توجد أرصدة متاحة حالياً</p>
+          <p className="text-xs mt-3 opacity-40 uppercase tracking-widest font-bold">تم تنفيذ كافة الإفراجات المسجلة أو لا توجد بيانات</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Object.entries(siteBalance).map(([key, entry]) => {
-            const data = entry as { total: number; consumed: number; date: string };
-            const [site, goods, order] = key.split('|||');
-            const remaining = Math.max(0, data.total - data.consumed);
-            const percentage = data.total > 0 ? Math.max(0, Math.min(100, (remaining / data.total) * 100)) : 0;
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-8 relative z-10">
+          {balances.map((b, i) => {
+            const remaining = Math.max(0, b.total - b.consumed);
+            const progress = b.total > 0 ? ((b.consumed) / b.total) * 100 : 0;
             
             return (
-              <div key={key} className="bg-white/10 backdrop-blur-md border border-white/10 p-6 rounded-3xl hover:bg-white/15 transition-all group">
-                <div className="flex justify-between items-start mb-6">
-                  <div>
-                    <h4 className="font-black text-xl text-white group-hover:text-amber-300 transition-colors">{site}</h4>
-                    <div className="flex flex-col gap-1.5 mt-2">
-                      <span className="text-[10px] text-amber-200/80 font-black uppercase tracking-wider bg-white/5 px-2 py-0.5 rounded-lg w-fit">{t.orderPrefix}: {order}</span>
-                      <span className="text-[10px] text-indigo-200 font-bold uppercase tracking-wider">{goods}</span>
-                      {/* عرض التاريخ بحجم أكبر وتنسيق نظيف خالي من الرموز الزائدة */}
-                      <span className="text-sm text-indigo-100 font-black uppercase tracking-wider flex items-center gap-2 mt-2">
-                        <i className="far fa-calendar-alt text-amber-400"></i> 
-                        {t.releaseDatePrefix}: <span className="text-amber-300 underline decoration-white/20 underline-offset-4">{formatDisplayDate(data.date)}</span>
-                      </span>
+              <div key={i} className="group bg-[#1e293b]/40 backdrop-blur-2xl border border-white/5 p-8 md:p-10 rounded-[45px] hover:border-emerald-500/30 transition-all duration-500 hover:translate-y-[-6px] shadow-2xl flex flex-col justify-between min-h-[300px]">
+                <div className="flex justify-between items-start mb-10">
+                  <div className="space-y-2">
+                    <h4 className="text-4xl font-black text-amber-400 group-hover:text-amber-300 transition-colors">{b.site}</h4>
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center gap-2 text-[11px] font-black text-slate-400 uppercase tracking-wider">
+                        <i className="fas fa-tag text-[9px] opacity-50"></i>
+                        أمر توريد: {b.order}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] font-black text-emerald-500/90 uppercase tracking-widest">
+                        <i className="fas fa-leaf text-[9px]"></i>
+                        {b.goods}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] font-black text-indigo-400 uppercase tracking-widest mt-1">
+                        <i className="fas fa-calendar-alt text-[9px]"></i>
+                        بتاريخ: {b.date}
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div className="text-left bg-black/40 p-5 rounded-[28px] border border-white/5 min-w-[120px] shadow-inner">
+                    <p className="text-[10px] font-black text-slate-500 uppercase mb-2 tracking-tighter">الرصيد المتبقي</p>
+                    <div className="flex items-baseline justify-end gap-1.5">
+                      <span className="text-4xl font-black text-white">{remaining.toLocaleString()}</span>
+                      <span className="text-[11px] font-bold text-slate-500">طن</span>
                     </div>
                   </div>
                 </div>
                 
-                <div className="space-y-4">
-                  <div className="flex justify-between items-end">
-                    <span className="text-xs text-indigo-200 font-bold">{t.remainingNet}:</span>
-                    <span className="font-mono font-black text-3xl text-white">
-                      {remaining.toLocaleString()} <span className="text-xs font-normal opacity-60">{t.ton}</span>
-                    </span>
+                <div className="space-y-6">
+                  <div className="relative w-full bg-slate-900/80 h-3 rounded-full overflow-hidden border border-white/5">
+                    <div 
+                      className="absolute top-0 right-0 h-full bg-gradient-to-l from-emerald-400 to-emerald-600 rounded-full transition-all duration-1000 shadow-[0_0_20px_rgba(16,185,129,0.4)]" 
+                      style={{ width: `${Math.min(100, progress)}%` }}
+                    ></div>
                   </div>
                   
-                  <div className="relative pt-1">
-                    <div className="w-full bg-indigo-950/50 h-4 rounded-full overflow-hidden p-0.5">
-                      <div className={`h-full rounded-full transition-all duration-1000 ${remaining > (data.total * 0.1) ? 'bg-gradient-to-l from-green-400 to-emerald-500' : 'bg-gradient-to-l from-red-400 to-rose-500'}`} style={{ width: `${percentage}%` }}></div>
-                    </div>
-                    <span className={`absolute -top-4 ${lang === 'ar' ? 'left-0' : 'right-0'} text-[10px] font-black text-white/40`}>{percentage.toFixed(0)}%</span>
-                  </div>
-                  
-                  <div className="grid grid-cols-2 gap-4 pt-4 border-t border-white/5 mt-2">
+                  <div className="flex justify-between items-center px-2">
                     <div className="flex flex-col">
-                      <span className="text-[9px] text-indigo-300 font-black uppercase tracking-widest">{t.totalRelease}</span>
-                      <span className="font-bold text-sm">{data.total.toLocaleString()} {t.ton}</span>
+                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">المنفذ فعلياً</span>
+                      <span className="text-sm font-black text-emerald-400">{b.consumed.toLocaleString()} طن</span>
                     </div>
                     <div className="flex flex-col text-left">
-                      <span className="text-[9px] text-indigo-300 font-black uppercase tracking-widest">{t.totalExecuted}</span>
-                      <span className="font-bold text-sm">{data.consumed.toLocaleString()} {t.ton}</span>
+                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">الإجمالي المعتمد</span>
+                      <span className="text-sm font-black text-slate-300">{b.total.toLocaleString()} طن</span>
                     </div>
                   </div>
                 </div>

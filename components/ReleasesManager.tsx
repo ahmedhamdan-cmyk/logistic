@@ -1,9 +1,10 @@
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Release, TransportRecord, MasterData } from '../types';
 import { transportService } from '../firebase';
 import AutocompleteInput from './AutocompleteInput';
 import { ToastType } from './Toast';
+import { Language } from '../utils/translations';
 
 interface Props {
   releases: Release[];
@@ -14,6 +15,8 @@ interface Props {
   onLocalAdd?: (newReleases: Release[]) => void;
   onSave?: () => void;
   t: any;
+  lang: Language;
+  selectedMaterial: 'soy' | 'maize' | null;
 }
 
 interface Distribution {
@@ -21,17 +24,27 @@ interface Distribution {
   quantity: number;
 }
 
-const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRefresh, onNotify, onLocalAdd, onSave, t }) => {
+const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRefresh, onNotify, onLocalAdd, onSave, t, lang, selectedMaterial }) => {
   const formRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  
+  const isSoy = selectedMaterial === 'soy';
+  const materialName = isSoy ? (lang === 'ar' ? 'صويا' : 'Soybeans') : (lang === 'ar' ? 'ذرة صفراء' : 'Maize');
+
   const [header, setHeader] = useState({
     releaseNo: '',
     orderNo: '',
     date: new Date().toISOString().split('T')[0],
-    goodsType: '',
+    goodsType: materialName,
     notes: ''
   });
   
+  useEffect(() => {
+    if (!editingId) {
+      setHeader(prev => ({ ...prev, goodsType: materialName }));
+    }
+  }, [materialName, editingId]);
+
   const [distributions, setDistributions] = useState<Distribution[]>([
     { siteName: '', quantity: 0 }
   ]);
@@ -73,7 +86,7 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRef
     setHeader({
       releaseNo: '', orderNo: '',
       date: new Date().toISOString().split('T')[0],
-      goodsType: '', notes: ''
+      goodsType: materialName, notes: ''
     });
     setDistributions([{ siteName: '', quantity: 0 }]);
   };
@@ -112,11 +125,12 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRef
     }
   };
 
-  const handleDelete = async (id: string) => {
+  // @google/genai guidelines: Fixed handleDelete to include goodsType argument for transportService.deleteRelease
+  const handleDelete = async (id: string, goodsType: string) => {
     if (window.confirm(t.deleteConfirm)) {
       setLoading(true);
       try {
-        await transportService.deleteRelease(id);
+        await transportService.deleteRelease(id, goodsType);
         if (onRefresh) onRefresh();
       } catch (err) {
         onNotify?.('Error', 'error');
@@ -145,17 +159,24 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRef
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-6 bg-gray-50/50 rounded-3xl border border-gray-100">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-6 bg-gray-50/50 rounded-3xl border border-gray-100 items-end">
             <div className="flex flex-col gap-1.5">
-              <label className="text-[9px] font-black text-gray-400 px-2">{t.releaseNo}</label>
-              <input required value={header.releaseNo} onChange={(e) => setHeader({...header, releaseNo: e.target.value})} placeholder="REF-100" className="bg-white p-3 rounded-xl font-bold shadow-sm outline-none text-sm" />
+              <label className="text-[9px] font-black text-gray-400 px-2 uppercase">{t.releaseNo}</label>
+              <input required value={header.releaseNo} onChange={(e) => setHeader({...header, releaseNo: e.target.value})} placeholder="REF-100" className="bg-white p-3 rounded-xl font-bold shadow-sm outline-none text-sm border focus:border-indigo-300" />
             </div>
             <AutocompleteInput label={t.orderNo} name="orderNo" value={header.orderNo} suggestions={masterData.orderNumbers || []} onChange={(e: any) => setHeader({...header, orderNo: e.target.value})} placeholder={t.orderNo} required />
             <div className="flex flex-col gap-1.5">
-              <label className="text-[9px] font-black text-gray-400 px-2">{t.date}</label>
-              <input required type="date" value={header.date} onChange={(e) => setHeader({...header, date: e.target.value})} className="bg-white p-3 rounded-xl font-bold shadow-sm outline-none text-sm" />
+              <label className="text-[9px] font-black text-gray-400 px-2 uppercase">{t.date}</label>
+              <input required type="date" value={header.date} onChange={(e) => setHeader({...header, date: e.target.value})} className="bg-white p-3 rounded-xl font-bold shadow-sm outline-none text-sm border focus:border-indigo-300" />
             </div>
-            <AutocompleteInput label={t.goods} name="goodsType" value={header.goodsType} suggestions={masterData.goodsTypes || []} onChange={(e: any) => setHeader({...header, goodsType: e.target.value})} placeholder={t.goods} required />
+            
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[9px] font-black text-gray-400 px-2 uppercase">{t.goods}</label>
+              <div className={`bg-gray-100 p-3 rounded-xl font-black shadow-inner flex items-center justify-between text-sm ${isSoy ? 'text-emerald-700' : 'text-amber-700'}`}>
+                 <span>{header.goodsType}</span>
+                 <i className="fas fa-lock text-[10px] opacity-30"></i>
+              </div>
+            </div>
           </div>
 
           <div className="space-y-4">
@@ -179,7 +200,7 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRef
                   <div className="md:col-span-4">
                     <div className="flex flex-col gap-1.5">
                       <label className="text-[9px] font-black text-gray-400 px-2">{t.weight} ({t.ton})</label>
-                      <input required type="number" step="0.01" value={dist.quantity || ''} onChange={(e) => updateDistribution(index, 'quantity', Number(e.target.value))} className="bg-gray-50 p-3 rounded-xl font-black text-indigo-700 outline-none text-sm" />
+                      <input required type="number" step="0.01" value={dist.quantity || ''} onChange={(e) => updateDistribution(index, 'quantity', Number(e.target.value))} className="bg-gray-50 p-3 rounded-xl font-black text-indigo-700 outline-none text-sm border-2 border-transparent focus:border-indigo-100" />
                     </div>
                   </div>
                   <div className="md:col-span-1 pb-1 flex justify-center">
@@ -256,7 +277,7 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRef
                         <button onClick={() => handleEditClick(rel)} className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white flex items-center justify-center transition-all shadow-sm">
                           <i className="fas fa-edit text-xs"></i>
                         </button>
-                        <button onClick={() => handleDelete(rel.id || rel.releaseNo)} className="w-9 h-9 rounded-xl bg-red-50 text-red-600 hover:bg-red-600 hover:text-white flex items-center justify-center transition-all shadow-sm">
+                        <button onClick={() => handleDelete(rel.id || rel.releaseNo, rel.goodsType)} className="w-9 h-9 rounded-xl bg-red-50 text-red-600 hover:bg-red-600 hover:text-white flex items-center justify-center transition-all shadow-sm">
                           <i className="fas fa-trash-alt text-xs"></i>
                         </button>
                       </div>
