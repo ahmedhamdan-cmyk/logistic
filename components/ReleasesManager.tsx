@@ -160,6 +160,7 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRef
           <table className="w-full text-center">
             <thead className="bg-gray-50 text-[10px] font-black text-gray-400 uppercase">
               <tr>
+                <th className="p-4">تاريخ الإفراج</th>
                 <th className="p-4">رقم الإفراج</th>
                 <th className="p-4">أمر التوريد</th>
                 <th className="p-4">الموقع</th>
@@ -170,6 +171,12 @@ const ReleasesManager: React.FC<Props> = ({ releases, records, masterData, onRef
             <tbody className="divide-y divide-gray-50">
               {releases.map((rel, idx) => (
                 <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                  <td className="p-6 font-bold text-slate-500 text-xs">
+                    <div className="flex items-center justify-center gap-2">
+                        <i className="far fa-calendar-alt opacity-40"></i>
+                        {String(rel.date || '').split('T')[0]}
+                    </div>
+                  </td>
                   <td className="p-6 font-black text-sm">{rel.releaseNo}</td>
                   <td className="p-6 font-black text-amber-600 text-sm">{rel.orderNo}</td>
                   <td className="p-6 font-bold text-sm">{rel.siteName}</td>
