@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { OperationStatus, TransportRecord, MasterData, Release } from '../types';
-import AutocompleteInput from './AutocompleteInput';
+import AutocompleteInput, { SuggestionItem } from './AutocompleteInput';
 import { ToastType } from './Toast';
 import { Language } from '../utils/translations';
 
@@ -85,6 +85,27 @@ const SoyTransportForm: React.FC<Props> = ({ existingData = [], masterData, rele
   const contractorSuggestions = useMemo(() => Array.from(new Set([...(masterData.contractors || []), ...(existingData || []).map(r => r.contractorName || '')])), [existingData, masterData]);
   const unloadingSuggestions = useMemo(() => Array.from(new Set([...(masterData.unloadingSites || []), ...(existingData || []).map(r => r.unloadingSite)])), [existingData, masterData]);
 
+  const orderSuggestions: SuggestionItem[] = useMemo(() => {
+    if (!formData.unloadingSite) return [];
+    const siteReleases = releases.filter(rel => String(rel.siteName || '').trim() === String(formData.unloadingSite).trim());
+    
+    const grouped: Record<string, { total: number, date: string }> = {};
+    siteReleases.forEach(rel => {
+      const o = String(rel.orderNo);
+      if (!grouped[o]) grouped[o] = { total: 0, date: String(rel.date || '').split('T')[0] };
+      grouped[o].total += Number(rel.totalQuantity || 0);
+      if (new Date(rel.date) > new Date(grouped[o].date)) {
+        grouped[o].date = String(rel.date || '').split('T')[0];
+      }
+    });
+
+    return Object.keys(grouped).map(orderNo => ({
+      value: orderNo,
+      label: `أمر توريد: ${orderNo}`,
+      subLabel: `الكمية: ${grouped[orderNo].total.toLocaleString()} طن | بتاريخ: ${grouped[orderNo].date}`
+    }));
+  }, [formData.unloadingSite, releases]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isWeightValid) { onNotify?.(t.insufficientBalance, 'error'); return; }
@@ -111,7 +132,12 @@ const SoyTransportForm: React.FC<Props> = ({ existingData = [], masterData, rele
     let finalValue: any = value;
     if (e.target.type === 'number') finalValue = Number(value);
     if (name === 'carNumber') finalValue = formatCarPlate(value);
-    setFormData(prev => ({ ...prev, [name]: finalValue }));
+
+    if (name === 'unloadingSite') {
+        setFormData(prev => ({ ...prev, [name]: finalValue, orderNo: '' }));
+    } else {
+        setFormData(prev => ({ ...prev, [name]: finalValue }));
+    }
   }, []);
 
   return (
@@ -130,10 +156,22 @@ const SoyTransportForm: React.FC<Props> = ({ existingData = [], masterData, rele
             <AutocompleteInput label="رقم السيارة" name="carNumber" value={formData.carNumber || ''} onChange={handleChange} suggestions={carSuggestions} placeholder="أ ب ج 123" required />
             <AutocompleteInput label="السائق" name="driverName" value={formData.driverName || ''} onChange={handleChange} suggestions={driverSuggestions} placeholder="الاسم" required />
             <div className="flex flex-col gap-2"><label className="text-xs font-black text-slate-500 uppercase text-right">هاتف السائق</label><input required type="tel" name="driverPhone" value={formData.driverPhone} onChange={handleChange} placeholder="05xxxxxxxxx" className="w-full bg-slate-50 border-none p-5 rounded-2xl font-bold outline-none" /></div>
-            <AutocompleteInput label="رقم أمر التوريد" name="orderNo" value={formData.orderNo || ''} onChange={handleChange} suggestions={masterData.orderNumbers || []} placeholder="رقم أمر التوريد" required />
+            
+            {/* موقع التعتيق وأمر التوريد - ترتيب جديد بعد رقم الهاتف */}
+            <AutocompleteInput label="موقع التعتيق" name="unloadingSite" value={formData.unloadingSite || ''} onChange={handleChange} suggestions={unloadingSuggestions} placeholder="اختر موقع التعتيق" required />
+            <AutocompleteInput 
+                label="رقم أمر التوريد" 
+                name="orderNo" 
+                value={formData.orderNo || ''} 
+                onChange={handleChange} 
+                suggestions={orderSuggestions} 
+                placeholder={formData.unloadingSite ? "اختر من التوريدات المتاحة" : "يرجى اختيار الموقع أولاً"} 
+                required 
+            />
+
             <div className="flex flex-col gap-2">
               <div className="flex justify-between items-center mb-1">
-                {availableBalance !== null && <span className="text-[9px] font-black bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-full">المتاح: {availableBalance}</span>}
+                {availableBalance !== null && <span className="text-[9px] font-black bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-full">المتاح: {availableBalance.toLocaleString()}</span>}
                 <label className="text-xs font-black text-slate-500 uppercase text-right">الوزن الصافي (طن)</label>
               </div>
               <input required type="number" step="0.01" name="weight" value={formData.weight || ''} onChange={handleChange} className={`w-full p-5 rounded-2xl font-black outline-none border-2 transition-all ${!isWeightValid ? 'bg-red-50 border-red-300' : 'bg-slate-50 border-transparent'}`} />
@@ -141,7 +179,6 @@ const SoyTransportForm: React.FC<Props> = ({ existingData = [], masterData, rele
             <AutocompleteInput label="مقاول النقل" name="contractorName" value={formData.contractorName || ''} onChange={handleChange} suggestions={contractorSuggestions} placeholder="مقاول النقل" required />
             <div className="flex flex-col gap-2"><label className="text-xs font-black text-slate-500 uppercase text-right">رقم البوليصة</label><input required type="text" name="waybillNo" value={formData.waybillNo} onChange={handleChange} className="w-full bg-slate-50 border-none p-5 rounded-2xl font-bold outline-none" /></div>
           </div>
-          <div className="flex flex-col gap-2"><label className="text-xs font-black text-slate-500 uppercase text-right">موقع التعتيق</label><AutocompleteInput label="" name="unloadingSite" value={formData.unloadingSite || ''} onChange={handleChange} suggestions={unloadingSuggestions} placeholder="موقع التفريغ" required /></div>
           
           <div className="flex flex-col gap-2">
              <label className="text-xs font-black text-slate-500 uppercase text-right">ملاحظات</label>

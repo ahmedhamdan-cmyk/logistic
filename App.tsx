@@ -60,10 +60,10 @@ const App: React.FC = () => {
   });
 
   const [connectionStatus, setConnectionStatus] = useState<'online' | 'syncing' | 'offline'>('online');
-  const [syncCountdown, setSyncCountdown] = useState(5);
+  const SYNC_INTERVAL_SEC = 60;
+  const [syncCountdown, setSyncCountdown] = useState(SYNC_INTERVAL_SEC);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
 
-  // تحديث حالة الإشعار لتشمل ID فريد لضمان إعادة تشغيل الـ Timer
   const [toast, setToast] = useState<{ message: string; type: ToastType; isVisible: boolean; id: number }>({
     message: '', type: 'info', isVisible: false, id: 0
   });
@@ -106,6 +106,7 @@ const App: React.FC = () => {
     } finally { 
       isFetchingRef.current = false;
       setIsInitialLoading(false);
+      setSyncCountdown(SYNC_INTERVAL_SEC);
     }
   }, []);
 
@@ -119,7 +120,7 @@ const App: React.FC = () => {
       setSyncCountdown(prev => {
         if (prev <= 1) {
           fetchData();
-          return 5;
+          return SYNC_INTERVAL_SEC;
         }
         return prev - 1;
       });
@@ -248,6 +249,16 @@ const App: React.FC = () => {
     return { transit, stopped, remaining };
   }, [filteredRecords, filteredReleases, selectedMaterial]);
 
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '-';
+    const cleanDate = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr;
+    const parts = cleanDate.split('-');
+    if (parts.length === 3) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return cleanDate;
+  };
+
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-[#0f172a] flex items-center justify-center p-6 font-['Cairo']">
@@ -259,6 +270,9 @@ const App: React.FC = () => {
             <p className="text-slate-400 text-[10px] uppercase tracking-widest mb-8 font-bold">بوابة الدخول الآمنة</p>
             <input type="password" inputMode="numeric" value={pin} onChange={e => setPin(e.target.value)} placeholder="••••" className="w-full p-5 rounded-3xl bg-black/40 text-white text-center text-4xl outline-none focus:ring-2 ring-indigo-500 mb-8 font-mono tracking-[0.4em] border border-white/5" />
             <button disabled={isInitialLoading} className="w-full bg-indigo-600 p-5 rounded-3xl text-white font-black text-lg hover:bg-indigo-500 transition-all">دخول</button>
+            {connectionStatus === 'offline' && (
+               <button type="button" onClick={fetchData} className="mt-4 text-rose-400 text-xs font-bold hover:underline">فشل الاتصال - محاولة مرة أخرى؟</button>
+            )}
           </form>
         </div>
       </div>
@@ -295,21 +309,27 @@ const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] font-['Cairo'] pb-20 text-right" style={{ fontSize: `${fontSizes[activeTab]}px` }}>
+    <div className="min-h-screen bg-[#f8fafc] font-['Cairo'] pb-20 text-right overflow-x-auto overflow-y-auto" style={{ fontSize: `${fontSizes[activeTab]}px` }}>
       <Toast {...toast} onClose={hideToast} />
       
-      <header className={`p-4 sticky top-0 z-50 text-white shadow-2xl ${selectedMaterial === 'soy' ? 'bg-emerald-900' : 'bg-amber-900'} flex justify-between items-center transition-all`}>
+      <header className={`p-4 sticky top-0 z-50 text-white shadow-2xl ${selectedMaterial === 'soy' ? 'bg-emerald-900' : 'bg-amber-900'} flex justify-between items-center transition-all min-w-full`}>
         <button onClick={() => setSelectedMaterial(null)} className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center hover:bg-white/20 transition-all no-print"><i className="fas fa-chevron-right"></i></button>
         
         <div className="flex flex-col items-center gap-1 flex-1">
+           <h1 className="text-lg md:text-xl font-black tracking-tight mb-0.5 animate-in slide-in-from-top duration-700">حركة نقل الخامات الرئيسية</h1>
            {showWelcomeHeader && (
               <div className="bg-white/10 backdrop-blur-md px-6 py-1.5 rounded-full border border-white/10 shadow-lg flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-500">
                   <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></div>
-                  <span className="text-sm font-black whitespace-nowrap">مرحباً {currentUser.name}</span>
+                  <span className="text-xs font-black whitespace-nowrap">مرحباً {currentUser.name}</span>
               </div>
            )}
            <div className="flex items-center gap-2">
-            <span className="text-[8px] opacity-70 font-black tracking-widest">{connectionStatus === 'syncing' ? 'مزامنة...' : `تحديث: ${syncCountdown}ث`}</span>
+            <span 
+              className={`text-[8px] font-black tracking-widest cursor-pointer hover:underline ${connectionStatus === 'offline' ? 'text-rose-400' : 'opacity-70'}`}
+              onClick={() => connectionStatus === 'offline' && fetchData()}
+            >
+              {connectionStatus === 'syncing' ? 'مزامنة...' : connectionStatus === 'offline' ? 'خطأ في الاتصال (اضغط للإعادة)' : `تحديث: ${syncCountdown}ث`}
+            </span>
            </div>
         </div>
 
@@ -321,7 +341,7 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      <nav className="bg-white border-b sticky top-[72px] z-40 px-4 overflow-x-auto no-scrollbar shadow-sm no-print">
+      <nav className="bg-white border-b sticky top-[72px] z-40 px-4 overflow-x-auto no-scrollbar shadow-sm no-print min-w-full">
         <div className="max-w-7xl mx-auto flex gap-2 py-3">
           {[
             { id: 'home', label: 'الأرصدة', icon: 'fa-chart-pie' },
@@ -339,74 +359,98 @@ const App: React.FC = () => {
         </div>
       </nav>
 
-      <main className="p-4 md:p-8 max-w-7xl mx-auto animate-in fade-in duration-700">
-        {activeTab === 'home' && <SiteBalancesDashboard releases={filteredReleases} records={filteredRecords} t={t} lang={lang} />}
-        {activeTab === 'dashboard' && (
-          <div className="space-y-8">
-            <StatCards t={t} stats={{ totalWeight: filteredRecords.reduce((s, r) => r.status === OperationStatus.DONE ? s + Number(r.weight || 0) : s, 0), totalTrips: filteredRecords.length, carStats: {}, driverStats: {} }} extra={extraStats} />
-            <div className="bg-white rounded-[40px] shadow-2xl overflow-hidden border border-slate-100">
-              <div className="p-8 border-b bg-slate-50/50 flex justify-between items-center">
-                 <h3 className="font-black text-slate-800 text-xl">سجل العمليات التفصيلي</h3>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-center">
-                  <thead className="bg-slate-50 text-slate-400 text-[10px] font-black uppercase">
-                    <tr>
-                      <th className="p-5">رقم السيارة</th>
-                      <th className="p-5">التعتيق</th>
-                      <th className="p-5">الوزن</th>
-                      <th className="p-5">الحالة</th>
-                      {canEdit && <th className="p-5 no-print">الإجراءات</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50">
-                    {filteredRecords.slice(0, 100).map((r, i) => (
-                      <tr key={r.autoId} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="p-5 font-black text-slate-800">{r.carNumber}</td>
-                        <td className="p-5 font-bold text-indigo-600">{r.unloadingSite}</td>
-                        <td className="p-5 font-black text-slate-900">{Number(r.weight || 0).toLocaleString()}</td>
-                        <td className="p-5">
-                          {canEdit ? (
-                            <select 
-                              value={r.status} 
-                              onChange={(e) => handleStatusChange(r.autoId, e.target.value as OperationStatus)}
-                              className={`px-4 py-1.5 rounded-full text-[10px] font-black outline-none border-none cursor-pointer ${r.status === OperationStatus.DONE ? 'bg-emerald-100 text-emerald-700' : r.status === OperationStatus.STOPPED ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-700'}`}
-                            >
-                              <option value={OperationStatus.DONE}>{OperationStatus.DONE}</option>
-                              <option value={OperationStatus.IN_PROGRESS}>{OperationStatus.IN_PROGRESS}</option>
-                              <option value={OperationStatus.STOPPED}>{OperationStatus.STOPPED}</option>
-                            </select>
-                          ) : (
-                            <span className={`px-4 py-1.5 rounded-full text-[10px] font-black ${r.status === OperationStatus.DONE ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'}`}>
-                              {r.status}
-                            </span>
-                          )}
-                        </td>
-                        {canEdit && (
-                          <td className="p-5 no-print">
-                            <div className="flex justify-center gap-2">
-                              <button onClick={() => handleEditRecord(r)} className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white flex items-center justify-center transition-all shadow-sm"><i className="fas fa-edit text-[10px]"></i></button>
-                              <button onClick={() => handleDeleteRecord(r.autoId, r.goodsType)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-all shadow-sm"><i className="fas fa-trash-alt text-[10px]"></i></button>
+      <main className="p-4 md:p-8 max-w-7xl mx-auto animate-in fade-in duration-700 overflow-visible">
+        <div className="w-full overflow-visible">
+          {activeTab === 'home' && <SiteBalancesDashboard releases={filteredReleases} records={filteredRecords} t={t} lang={lang} />}
+          {activeTab === 'dashboard' && (
+            <div className="space-y-8">
+              <StatCards t={t} stats={{ totalWeight: filteredRecords.reduce((s, r) => r.status === OperationStatus.DONE ? s + Number(r.weight || 0) : s, 0), totalTrips: filteredRecords.length, carStats: {}, driverStats: {} }} extra={extraStats} />
+              <div className="bg-white rounded-[40px] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.05)] overflow-hidden border border-slate-100">
+                <div className="p-8 border-b bg-white flex justify-end items-center">
+                  <h3 className="font-black text-slate-800 text-xl">سجل العمليات التفصيلي</h3>
+                </div>
+                <div className="overflow-x-auto px-4 pb-4">
+                  <table className="w-full text-center border-separate border-spacing-y-4 min-w-[1200px]">
+                    <thead className="text-slate-400 text-[10px] font-black uppercase">
+                      <tr className="bg-slate-50/50">
+                        <th className="p-4 first:rounded-r-2xl last:rounded-l-2xl">التاريخ</th>
+                        <th className="p-4">رقم السيارة</th>
+                        <th className="p-4">السائق</th>
+                        <th className="p-4">الهاتف</th>
+                        <th className="p-4">التعتيق</th>
+                        <th className="p-4">التوريد</th>
+                        <th className="p-4">الوزن (طن)</th>
+                        <th className="p-4">المقاول</th>
+                        <th className="p-4">البوليصة</th>
+                        <th className="p-4">ملاحظات</th>
+                        <th className="p-4">الحالة</th>
+                        {canEdit && <th className="p-4">الإجراءات</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="text-slate-700">
+                      {filteredRecords.slice(0, 100).map((r, i) => (
+                        <tr key={r.autoId} className="bg-white hover:bg-slate-50/50 transition-all duration-300 group">
+                          <td className="p-4 font-bold text-[10px] whitespace-nowrap text-slate-500 border-y first:border-r first:rounded-r-2xl border-slate-50">{formatDate(r.date)}</td>
+                          <td className="p-4 font-black text-slate-800 border-y border-slate-50 whitespace-nowrap">{r.carNumber}</td>
+                          <td className="p-4 font-bold text-xs text-slate-700 border-y border-slate-50 whitespace-nowrap">{r.driverName}</td>
+                          <td className="p-4 font-bold text-[10px] text-slate-500 border-y border-slate-50">{r.driverPhone}</td>
+                          <td className="p-4 font-bold text-indigo-500 border-y border-slate-50 whitespace-nowrap">{r.unloadingSite}</td>
+                          <td className="p-4 font-bold text-amber-600 border-y border-slate-50 whitespace-nowrap">{r.orderNo}</td>
+                          <td className="p-4 font-black text-slate-900 border-y border-slate-50">{Number(r.weight || 0).toLocaleString()}</td>
+                          <td className="p-4 font-bold text-[10px] text-slate-500 border-y border-slate-50 whitespace-nowrap">{r.contractorName}</td>
+                          <td className="p-4 font-bold text-[10px] text-slate-500 border-y border-slate-50 whitespace-nowrap">{r.waybillNo}</td>
+                          <td className="p-4 border-y border-slate-50">
+                            <div className="max-w-[100px] truncate text-[10px] text-slate-400 font-bold" title={r.notes}>{r.notes || '-'}</div>
+                          </td>
+                          <td className="p-4 border-y border-slate-50">
+                            <div className="flex justify-center">
+                              {canEdit ? (
+                                <div className={`relative flex items-center px-4 py-1.5 rounded-full text-[10px] font-black gap-2 cursor-pointer transition-colors ${r.status === OperationStatus.DONE ? 'bg-emerald-50 text-emerald-600' : r.status === OperationStatus.STOPPED ? 'bg-rose-50 text-rose-600' : 'bg-blue-50 text-blue-600'}`}>
+                                  <i className="fas fa-chevron-down text-[8px] opacity-60"></i>
+                                  <span>{r.status}</span>
+                                  <select 
+                                    value={r.status} 
+                                    onChange={(e) => handleStatusChange(r.autoId, e.target.value as OperationStatus)}
+                                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                  >
+                                    <option value={OperationStatus.DONE}>{OperationStatus.DONE}</option>
+                                    <option value={OperationStatus.IN_PROGRESS}>{OperationStatus.IN_PROGRESS}</option>
+                                    <option value={OperationStatus.STOPPED}>{OperationStatus.STOPPED}</option>
+                                  </select>
+                                </div>
+                              ) : (
+                                <span className={`px-4 py-1.5 rounded-full text-[10px] font-black ${r.status === OperationStatus.DONE ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'}`}>
+                                  {r.status}
+                                </span>
+                              )}
                             </div>
                           </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                          {canEdit && (
+                            <td className="p-4 border-y last:border-l last:rounded-l-2xl border-slate-50">
+                              <div className="flex justify-center gap-2">
+                                <button onClick={() => handleEditRecord(r)} className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-400 hover:bg-indigo-500 hover:text-white flex items-center justify-center transition-all duration-300 shadow-sm"><i className="fas fa-edit text-[10px]"></i></button>
+                                <button onClick={() => handleDeleteRecord(r.autoId, r.goodsType)} className="w-8 h-8 rounded-xl bg-rose-50 text-rose-300 hover:bg-rose-500 hover:text-white flex items-center justify-center transition-all duration-300 shadow-sm"><i className="fas fa-trash-alt text-[10px]"></i></button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-        {activeTab === 'add' && (
-          selectedMaterial === 'soy' ? 
-          <SoyTransportForm existingData={filteredRecords} masterData={masterData} releases={filteredReleases} t={t} lang={lang} editRecord={editingRecord} onOptimisticAdd={handleOptimisticAdd} onOptimisticUpdate={handleOptimisticUpdate} onCancel={() => { setActiveTab('dashboard'); setEditingRecord(null); }} /> :
-          <TransportForm existingData={filteredRecords} masterData={masterData} releases={filteredReleases} t={t} lang={lang} selectedMaterial={selectedMaterial} editRecord={editingRecord} onOptimisticAdd={handleOptimisticAdd} onOptimisticUpdate={handleOptimisticUpdate} onCancel={() => { setActiveTab('dashboard'); setEditingRecord(null); }} />
-        )}
-        {activeTab === 'releases' && <ReleasesManager releases={filteredReleases} records={filteredRecords} masterData={masterData} t={t} lang={lang} selectedMaterial={selectedMaterial} onRefresh={fetchData} onNotify={notify} currentUser={currentUser} />}
-        {activeTab === 'reports' && <PeriodicReport releases={filteredReleases} records={filteredRecords} t={t} />}
-        {activeTab === 'ai' && <AIInsights records={filteredRecords} releases={filteredReleases} lang={lang} />}
-        {activeTab === 'settings' && <MasterDataUpload currentData={masterData} lang={lang} setLang={setLang} onRefresh={fetchData} onNotify={notify} zoom={zoom} setZoom={setZoom} fontSizes={fontSizes} setFontSizes={setFontSizes} activeTab="settings" />}
+          )}
+          {activeTab === 'add' && (
+            selectedMaterial === 'soy' ? 
+            <SoyTransportForm existingData={filteredRecords} masterData={masterData} releases={filteredReleases} t={t} lang={lang} editRecord={editingRecord} onOptimisticAdd={handleOptimisticAdd} onOptimisticUpdate={handleOptimisticUpdate} onCancel={() => { setActiveTab('dashboard'); setEditingRecord(null); }} /> :
+            <TransportForm existingData={filteredRecords} masterData={masterData} releases={filteredReleases} t={t} lang={lang} selectedMaterial={selectedMaterial} editRecord={editingRecord} onOptimisticAdd={handleOptimisticAdd} onOptimisticUpdate={handleOptimisticUpdate} onCancel={() => { setActiveTab('dashboard'); setEditingRecord(null); }} />
+          )}
+          {activeTab === 'releases' && <ReleasesManager releases={filteredReleases} records={filteredRecords} masterData={masterData} t={t} lang={lang} selectedMaterial={selectedMaterial} onRefresh={fetchData} onNotify={notify} currentUser={currentUser} />}
+          {activeTab === 'reports' && <PeriodicReport releases={filteredReleases} records={filteredRecords} t={t} />}
+          {activeTab === 'ai' && <AIInsights records={filteredRecords} releases={filteredReleases} lang={lang} />}
+          {activeTab === 'settings' && <MasterDataUpload currentData={masterData} lang={lang} setLang={setLang} onRefresh={fetchData} onNotify={notify} zoom={zoom} setZoom={setZoom} fontSizes={fontSizes} setFontSizes={setFontSizes} activeTab="settings" />}
+        </div>
       </main>
     </div>
   );

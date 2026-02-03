@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { OperationStatus, TransportRecord, MasterData, Release } from '../types';
-import AutocompleteInput from './AutocompleteInput';
+import AutocompleteInput, { SuggestionItem } from './AutocompleteInput';
 import { ToastType } from './Toast';
 import { Language } from '../utils/translations';
 
@@ -108,9 +108,38 @@ const TransportForm: React.FC<Props> = ({ existingData = [], masterData, release
   const carSuggestions = useMemo(() => Array.from(new Set([...(masterData.cars || []), ...(existingData || []).map(r => r.carNumber)])), [existingData, masterData]);
   const driverSuggestions = useMemo(() => Array.from(new Set([...(masterData.drivers || []), ...(existingData || []).map(r => r.driverName)])), [existingData, masterData]);
   const contractorSuggestions = useMemo(() => Array.from(new Set([...(masterData.contractors || []), ...(existingData || []).map(r => r.contractorName || '')])), [existingData, masterData]);
-  const unloadingSuggestions = useMemo(() => Array.from(new Set([...(masterData.unloadingSites || []), ...(existingData || []).map(r => r.unloadingSite)])), [existingData, masterData]);
+  
+  // تصفية المواقع المتاحة لضمان ظهور المواقع المسجل لها إفراجات فقط أو المسجلة في الثوابت
+  const unloadingSuggestions = useMemo(() => {
+    const fromMaster = masterData.unloadingSites || [];
+    const fromReleases = Array.from(new Set(releases.map(rel => String(rel.siteName).trim())));
+    return Array.from(new Set([...fromMaster, ...fromReleases]));
+  }, [masterData.unloadingSites, releases]);
+
   const loadingSuggestions = useMemo(() => Array.from(new Set([...(masterData.loadingSites || []), ...(existingData || []).map(r => r.loadingSite)])), [existingData, masterData]);
   const goodsSuggestions = useMemo(() => Array.from(new Set([...(masterData.goodsTypes || []), ...(existingData || []).map(r => r.goodsType)])), [existingData, masterData]);
+  
+  // تصفية أوامر التوريد بناءً على الموقع المختار مع عرض التاريخ والكمية
+  const orderSuggestions: SuggestionItem[] = useMemo(() => {
+    if (!formData.unloadingSite) return [];
+    const siteReleases = releases.filter(rel => String(rel.siteName || '').trim() === String(formData.unloadingSite).trim());
+    
+    const grouped: Record<string, { total: number, date: string }> = {};
+    siteReleases.forEach(rel => {
+      const o = String(rel.orderNo);
+      if (!grouped[o]) grouped[o] = { total: 0, date: String(rel.date || '').split('T')[0] };
+      grouped[o].total += Number(rel.totalQuantity || 0);
+      if (new Date(rel.date) > new Date(grouped[o].date)) {
+        grouped[o].date = String(rel.date || '').split('T')[0];
+      }
+    });
+
+    return Object.keys(grouped).map(orderNo => ({
+      value: orderNo,
+      label: `أمر توريد: ${orderNo}`,
+      subLabel: `رصيد متاح: ${grouped[orderNo].total.toLocaleString()} طن | آخر تحديث: ${grouped[orderNo].date}`
+    }));
+  }, [formData.unloadingSite, releases]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,7 +170,12 @@ const TransportForm: React.FC<Props> = ({ existingData = [], masterData, release
     let finalValue: any = value;
     if (e.target.type === 'number') finalValue = Number(value);
     if (name === 'carNumber') finalValue = formatCarPlate(value);
-    setFormData(prev => ({ ...prev, [name]: finalValue }));
+    
+    if (name === 'unloadingSite') {
+        setFormData(prev => ({ ...prev, [name]: finalValue, orderNo: '' }));
+    } else {
+        setFormData(prev => ({ ...prev, [name]: finalValue }));
+    }
   }, []);
 
   return (
@@ -154,15 +188,38 @@ const TransportForm: React.FC<Props> = ({ existingData = [], masterData, release
             <input type="text" name="carType" value={formData.carType} onChange={handleChange} placeholder="نوع السيارة" className="bg-gray-50 p-4 rounded-2xl font-bold outline-none border-2 border-transparent focus:border-indigo-100" />
           </div>
           <AutocompleteInput label={t.driver} name="driverName" value={formData.driverName || ''} onChange={handleChange} suggestions={driverSuggestions} placeholder="الاسم" required />
-          <div className="flex flex-col gap-2"><label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.driverPhone}</label><input type="tel" name="driverPhone" value={formData.driverPhone} onChange={handleChange} placeholder="هاتف السائق" className="bg-gray-50 p-4 rounded-2xl font-bold outline-none border-2 border-transparent focus:border-indigo-100" /></div>
-          <div className="flex flex-col gap-2"><label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.transportMethod}</label><input type="text" name="transportMethod" value={formData.transportMethod} onChange={handleChange} placeholder="طريقة النقل" className="bg-gray-50 p-4 rounded-2xl font-bold outline-none border-2 border-transparent focus:border-indigo-100" /></div>
+          <div className="flex flex-col gap-2">
+            <label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.driverPhone}</label>
+            <input type="tel" name="driverPhone" value={formData.driverPhone} onChange={handleChange} placeholder="هاتف السائق" className="bg-gray-50 p-4 rounded-2xl font-bold outline-none border-2 border-transparent focus:border-indigo-100" />
+          </div>
+          
+          {/* موقع التعتيق وأمر التوريد - قوائم منسدلة ذكية مرتبة بعد رقم الهاتف */}
+          <AutocompleteInput 
+             label={t.unloadingSite} 
+             name="unloadingSite" 
+             value={formData.unloadingSite || ''} 
+             onChange={handleChange} 
+             suggestions={unloadingSuggestions} 
+             placeholder="اختر موقع التعتيق من القائمة" 
+             required 
+          />
+          <AutocompleteInput 
+             label={t.orderNo} 
+             name="orderNo" 
+             value={formData.orderNo || ''} 
+             onChange={handleChange} 
+             suggestions={orderSuggestions} 
+             placeholder={formData.unloadingSite ? "اختر التوريد المرتبط بهذا الموقع" : "اختر الموقع أولاً لتظهر الأوامر"} 
+             required 
+          />
+
           <AutocompleteInput label={t.contractorName} name="contractorName" value={formData.contractorName || ''} onChange={handleChange} suggestions={contractorSuggestions} placeholder="مقاول النقل" required />
-          <div className="flex flex-col gap-2 lg:col-span-3 mt-2"><label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.waybillNo}</label><input type="text" name="waybillNo" value={formData.waybillNo} onChange={handleChange} placeholder="رقم البوليصة" className="bg-white border p-4 rounded-2xl font-bold outline-none focus:ring-2 ring-indigo-50" /></div>
+          <div className="flex flex-col gap-2"><label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.waybillNo}</label><input type="text" name="waybillNo" value={formData.waybillNo} onChange={handleChange} placeholder="رقم البوليصة" className="bg-white border p-4 rounded-2xl font-bold outline-none focus:ring-2 ring-indigo-50" /></div>
+          <div className="flex flex-col gap-2"><label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.transportMethod}</label><input type="text" name="transportMethod" value={formData.transportMethod} onChange={handleChange} placeholder="طريقة النقل" className="bg-gray-50 p-4 rounded-2xl font-bold outline-none border-2 border-transparent focus:border-indigo-100" /></div>
         </InputGroup>
 
         <InputGroup title={t.locationGroupHeader}>
           <AutocompleteInput label={t.loadingSite} name="loadingSite" value={formData.loadingSite || ''} onChange={handleChange} suggestions={loadingSuggestions} placeholder="التحميل" required />
-          <AutocompleteInput label={t.unloadingSite} name="unloadingSite" value={formData.unloadingSite || ''} onChange={handleChange} suggestions={unloadingSuggestions} placeholder="التفريغ" required />
           <div className="flex flex-col gap-2"><label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.port}</label><input type="text" name="port" value={formData.port} onChange={handleChange} placeholder="المينا" className="bg-white border p-4 rounded-2xl font-bold outline-none focus:ring-2 ring-indigo-50" /></div>
           <div className="flex flex-col gap-2"><label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.shipName}</label><input type="text" name="shipName" value={formData.shipName} onChange={handleChange} placeholder="اسم المركب" className="bg-white border p-4 rounded-2xl font-bold outline-none focus:ring-2 ring-indigo-50" /></div>
           <div className="flex flex-col gap-2"><label className="text-[10px] font-black text-gray-400 uppercase px-2">{t.loader}</label><input type="text" name="loader" value={formData.loader} onChange={handleChange} placeholder="اللودر" className="bg-white border p-4 rounded-2xl font-bold outline-none focus:ring-2 ring-indigo-50" /></div>
@@ -179,22 +236,18 @@ const TransportForm: React.FC<Props> = ({ existingData = [], masterData, release
         </InputGroup>
 
         <div className="bg-white p-6 md:p-8 rounded-[40px] border border-gray-100 shadow-sm mb-6 flex flex-col lg:flex-row gap-6">
-           <div className="flex-1">
+           <div className="flex-2">
              <div className="flex justify-between items-center px-2">
                <label className="text-[10px] font-black text-gray-400 uppercase">{t.netWeight} ({t.ton})</label>
-               {availableBalance !== null && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">{t.availableBalance}: {availableBalance.toLocaleString()} {t.ton}</span>}
+               {availableBalance !== null && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 animate-pulse">الرصيد المتبقي: {availableBalance.toLocaleString()} {t.ton}</span>}
              </div>
-             <input required type="number" step="0.01" name="weight" value={formData.weight || ''} onChange={handleChange} className={`w-full p-4 rounded-2xl font-black outline-none mt-2 border-2 transition-all ${!isWeightValid ? 'bg-red-50 border-red-300 text-red-700' : 'bg-emerald-50 border-transparent text-emerald-700 focus:border-emerald-200'}`} />
+             <input required type="number" step="0.01" name="weight" value={formData.weight || ''} onChange={handleChange} className={`w-full p-4 rounded-2xl font-black outline-none mt-2 border-2 transition-all ${!isWeightValid ? 'bg-red-50 border-red-300 text-red-700' : 'bg-slate-50 border-transparent text-slate-800 focus:border-indigo-100 focus:bg-white'}`} />
            </div>
            <div className="flex-1">
              <AutocompleteInput label={t.goods} name="goodsType" value={formData.goodsType || ''} onChange={handleChange} suggestions={goodsSuggestions} placeholder={t.goods} required />
            </div>
-           <div className="flex-1">
-             <AutocompleteInput label={t.orderNo} name="orderNo" value={formData.orderNo || ''} onChange={handleChange} suggestions={masterData.orderNumbers || []} placeholder="رقم أمر التوريد" required />
-           </div>
         </div>
 
-        {/* Notes Section */}
         <div className="bg-white p-6 md:p-8 rounded-[40px] border border-gray-100 shadow-sm mb-6">
            <label className="text-[10px] font-black text-gray-400 uppercase px-2 block mb-2">{t.notes}</label>
            <textarea 
