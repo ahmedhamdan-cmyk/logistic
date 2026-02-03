@@ -8,17 +8,19 @@ interface ToastProps {
   type: ToastType;
   isVisible: boolean;
   onClose: () => void;
+  id?: number; // إضافة ID لضمان تتبع الإشعارات المتتالية
 }
 
-const Toast: React.FC<ToastProps> = ({ message, type, isVisible, onClose }) => {
+const Toast: React.FC<ToastProps> = ({ message, type, isVisible, onClose, id }) => {
   useEffect(() => {
     if (isVisible) {
+      // الـ Timer سيتم تفعيله أو إعادة تعيينه بناءً على تغير الـ ID أو حالة الظهور
       const timer = setTimeout(() => {
         onClose();
-      }, 4000);
+      }, 2000);
       return () => clearTimeout(timer);
     }
-  }, [isVisible, onClose]);
+  }, [isVisible, onClose, id]);
 
   if (!isVisible) return null;
 
@@ -32,13 +34,13 @@ const Toast: React.FC<ToastProps> = ({ message, type, isVisible, onClose }) => {
   const currentStyle = styles[type];
 
   return (
-    <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[100] w-[90%] max-w-md animate-in slide-in-from-top-4 duration-300">
+    <div key={id} className="fixed top-24 left-1/2 -translate-x-1/2 z-[100] w-[90%] max-w-md animate-in slide-in-from-top-4 duration-300">
       <div className={`${currentStyle.bg} ${currentStyle.border} border shadow-2xl rounded-2xl p-4 flex items-center gap-4 backdrop-blur-md`}>
         <div className={`${currentStyle.iconColor} text-xl`}>
           <i className={`fas ${currentStyle.icon}`}></i>
         </div>
         <div className="flex-1">
-          <p className={`${currentStyle.text} text-sm font-black leading-relaxed`}>
+          <p className={`${currentStyle.text} text-sm font-black leading-relaxed text-right`}>
             {message}
           </p>
         </div>

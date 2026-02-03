@@ -53,18 +53,28 @@ const App: React.FC = () => {
   const [pin, setPin] = useState('');
   const [editingRecord, setEditingRecord] = useState<TransportRecord | null>(null);
   
+  const [showWelcomeHeader, setShowWelcomeHeader] = useState(false);
+  const [zoom, setZoom] = useState(100);
+  const [fontSizes, setFontSizes] = useState<Record<string, number>>({
+    home: 16, dashboard: 14, add: 16, releases: 14, reports: 14, ai: 15, settings: 14
+  });
+
   const [connectionStatus, setConnectionStatus] = useState<'online' | 'syncing' | 'offline'>('online');
   const [syncCountdown, setSyncCountdown] = useState(5);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
-  const [fetchError, setFetchError] = useState<string | null>(null);
 
-  const [toast, setToast] = useState<{ message: string; type: ToastType; isVisible: boolean }>({
-    message: '', type: 'info', isVisible: false
+  // تحديث حالة الإشعار لتشمل ID فريد لضمان إعادة تشغيل الـ Timer
+  const [toast, setToast] = useState<{ message: string; type: ToastType; isVisible: boolean; id: number }>({
+    message: '', type: 'info', isVisible: false, id: 0
   });
 
-  const notify = (message: string, type: ToastType = 'info') => {
-    setToast({ message, type, isVisible: true });
-  };
+  const hideToast = useCallback(() => {
+    setToast(prev => ({ ...prev, isVisible: false }));
+  }, []);
+
+  const notify = useCallback((message: string, type: ToastType = 'info') => {
+    setToast({ message, type, isVisible: true, id: Date.now() });
+  }, []);
 
   const t = translations[lang];
   const isFetchingRef = useRef(false);
@@ -117,6 +127,17 @@ const App: React.FC = () => {
     return () => clearInterval(timer);
   }, [currentUser, fetchData]);
 
+  useEffect(() => {
+    (document.documentElement.style as any).zoom = `${zoom}%`;
+  }, [zoom]);
+
+  useEffect(() => {
+    if (showWelcomeHeader) {
+        const timer = setTimeout(() => setShowWelcomeHeader(false), 3000);
+        return () => clearTimeout(timer);
+    }
+  }, [showWelcomeHeader]);
+
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     const inputPin = pin.trim();
@@ -127,6 +148,7 @@ const App: React.FC = () => {
       setCurrentUser(user);
       localStorage.setItem('appUser', JSON.stringify(user));
       setPin('');
+      setShowWelcomeHeader(true);
       if (user.allowedMaterials === 'صويا') setSelectedMaterial('soy');
       else if (user.allowedMaterials === 'ذرة') setSelectedMaterial('maize');
       notify(`مرحباً ${user.name}`, 'success');
@@ -229,7 +251,7 @@ const App: React.FC = () => {
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-[#0f172a] flex items-center justify-center p-6 font-['Cairo']">
-        <Toast {...toast} onClose={() => setToast({ ...toast, isVisible: false })} />
+        <Toast {...toast} onClose={hideToast} />
         <div className="w-full max-w-sm">
           <form onSubmit={handleLogin} className="bg-white/5 backdrop-blur-3xl p-12 rounded-[50px] border border-white/10 text-center shadow-2xl animate-in fade-in zoom-in duration-500">
             <div className="w-20 h-20 bg-indigo-50 rounded-[28px] flex items-center justify-center text-white mx-auto mb-8 shadow-xl shadow-indigo-500/20"><i className={`fas ${isInitialLoading ? 'fa-spinner fa-spin' : 'fa-shield-alt'} text-3xl`}></i></div>
@@ -248,20 +270,20 @@ const App: React.FC = () => {
     const isAllowedMaize = currentUser.allowedMaterials === 'ذرة' || currentUser.allowedMaterials === 'الكل';
     return (
       <div className="min-h-screen bg-[#0f172a] flex flex-col items-center justify-center p-6 text-white font-['Cairo']">
-        <Toast {...toast} onClose={() => setToast({ ...toast, isVisible: false })} />
+        <Toast {...toast} onClose={hideToast} />
         <div className="text-center mb-16 animate-in slide-in-from-top duration-700">
           <h2 className="text-4xl md:text-5xl font-black mb-4 tracking-tight">مرحباً، {currentUser.name}</h2>
           <p className="text-slate-400 font-bold uppercase tracking-[0.3em] text-xs">اختر القسم للمتابعة</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-4xl">
           {isAllowedSoy && (
-            <button onClick={() => setSelectedMaterial('soy')} className="bg-white/5 p-12 rounded-[50px] border border-white/5 hover:bg-emerald-500/10 transition-all text-center group shadow-2xl relative overflow-hidden">
+            <button onClick={() => { setSelectedMaterial('soy'); setShowWelcomeHeader(true); }} className="bg-white/5 p-12 rounded-[50px] border border-white/5 hover:bg-emerald-500/10 transition-all text-center group shadow-2xl relative overflow-hidden">
               <div className="w-16 h-16 bg-emerald-500/20 rounded-2xl flex items-center justify-center text-emerald-400 mx-auto mb-6 group-hover:scale-110 transition-transform"><i className="fas fa-leaf text-3xl"></i></div>
               <span className="text-2xl font-black block">قسم الصويا</span>
             </button>
           )}
           {isAllowedMaize && (
-            <button onClick={() => setSelectedMaterial('maize')} className="bg-white/5 p-12 rounded-[50px] border border-white/5 hover:bg-amber-500/10 transition-all text-center group shadow-2xl relative overflow-hidden">
+            <button onClick={() => { setSelectedMaterial('maize'); setShowWelcomeHeader(true); }} className="bg-white/5 p-12 rounded-[50px] border border-white/5 hover:bg-amber-500/10 transition-all text-center group shadow-2xl relative overflow-hidden">
               <div className="w-16 h-16 bg-amber-500/20 rounded-2xl flex items-center justify-center text-amber-400 mx-auto mb-6 group-hover:scale-110 transition-transform"><i className="fas fa-wheat-awn text-3xl"></i></div>
               <span className="text-2xl font-black block">قسم الذرة</span>
             </button>
@@ -273,28 +295,34 @@ const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] font-['Cairo'] pb-20 text-right">
-      <Toast {...toast} onClose={() => setToast({ ...toast, isVisible: false })} />
-      <header className={`p-5 sticky top-0 z-50 text-white shadow-2xl ${selectedMaterial === 'soy' ? 'bg-emerald-900' : 'bg-amber-900'} flex justify-between items-center`}>
-        <button onClick={() => setSelectedMaterial(null)} className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center hover:bg-white/20 transition-all"><i className="fas fa-chevron-right"></i></button>
-        <div className="text-center">
-          <h1 className="text-2xl font-black tracking-tight">{selectedMaterial === 'soy' ? 'منظومة الصويا' : 'منظومة الذرة'}</h1>
-          <div className="flex items-center justify-center gap-2 mt-1">
-            <div className={`w-2 h-2 rounded-full ${connectionStatus === 'online' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`}></div>
-            <span className="text-[9px] opacity-70 font-black tracking-widest">{connectionStatus === 'syncing' ? 'مزامنة...' : `تحديث: ${syncCountdown}ث`}</span>
-          </div>
+    <div className="min-h-screen bg-[#f8fafc] font-['Cairo'] pb-20 text-right" style={{ fontSize: `${fontSizes[activeTab]}px` }}>
+      <Toast {...toast} onClose={hideToast} />
+      
+      <header className={`p-4 sticky top-0 z-50 text-white shadow-2xl ${selectedMaterial === 'soy' ? 'bg-emerald-900' : 'bg-amber-900'} flex justify-between items-center transition-all`}>
+        <button onClick={() => setSelectedMaterial(null)} className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center hover:bg-white/20 transition-all no-print"><i className="fas fa-chevron-right"></i></button>
+        
+        <div className="flex flex-col items-center gap-1 flex-1">
+           {showWelcomeHeader && (
+              <div className="bg-white/10 backdrop-blur-md px-6 py-1.5 rounded-full border border-white/10 shadow-lg flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-500">
+                  <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></div>
+                  <span className="text-sm font-black whitespace-nowrap">مرحباً {currentUser.name}</span>
+              </div>
+           )}
+           <div className="flex items-center gap-2">
+            <span className="text-[8px] opacity-70 font-black tracking-widest">{connectionStatus === 'syncing' ? 'مزامنة...' : `تحديث: ${syncCountdown}ث`}</span>
+           </div>
         </div>
-        <div className="flex items-center gap-4">
+
+        <div className="flex items-center gap-3 no-print">
             <div className="text-left hidden md:block">
-                <p className="text-xs font-black">{currentUser.name}</p>
-                <p className="text-[9px] opacity-50 font-bold uppercase">{currentUser.role === 'admin' ? 'مدير' : currentUser.role === 'editor' ? 'مدخل' : 'مشاهد'}</p>
+                <p className="text-[9px] opacity-60 font-bold uppercase tracking-widest">{currentUser.role === 'admin' ? 'مدير النظام' : currentUser.role === 'editor' ? 'مدخل بيانات' : 'مشاهد'}</p>
             </div>
-            <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center font-black text-xl border border-white/10">{currentUser.name[0]}</div>
+            <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center font-black text-lg border border-white/10 shadow-inner">{currentUser.name[0]}</div>
         </div>
       </header>
 
-      <nav className="bg-white border-b sticky top-[88px] z-40 px-4 overflow-x-auto no-scrollbar shadow-sm">
-        <div className="max-w-7xl mx-auto flex gap-2 py-4">
+      <nav className="bg-white border-b sticky top-[72px] z-40 px-4 overflow-x-auto no-scrollbar shadow-sm no-print">
+        <div className="max-w-7xl mx-auto flex gap-2 py-3">
           {[
             { id: 'home', label: 'الأرصدة', icon: 'fa-chart-pie' },
             { id: 'dashboard', label: 'السجل', icon: 'fa-list-ul' },
@@ -304,7 +332,7 @@ const App: React.FC = () => {
             { id: 'ai', label: 'AI', icon: 'fa-brain' },
             { id: 'settings', label: 'الإعدادات', icon: 'fa-sliders', hide: currentUser.role !== 'admin' }
           ].filter(tab => !tab.hide).map(tab => (
-            <button key={tab.id} onClick={() => { setActiveTab(tab.id as ViewType); if(tab.id !== 'add') setEditingRecord(null); }} className={`px-6 py-4 rounded-2xl text-xs font-black flex items-center gap-3 transition-all whitespace-nowrap ${activeTab === tab.id ? 'bg-slate-900 text-white shadow-xl scale-105' : 'text-slate-400 hover:bg-slate-50'}`}>
+            <button key={tab.id} onClick={() => { setActiveTab(tab.id as ViewType); if(tab.id !== 'add') setEditingRecord(null); }} className={`px-5 py-3.5 rounded-2xl text-[11px] font-black flex items-center gap-2.5 transition-all whitespace-nowrap ${activeTab === tab.id ? 'bg-slate-900 text-white shadow-xl scale-105' : 'text-slate-400 hover:bg-slate-50'}`}>
               <i className={`fas ${tab.icon}`}></i> {tab.label}
             </button>
           ))}
@@ -328,7 +356,7 @@ const App: React.FC = () => {
                       <th className="p-5">التعتيق</th>
                       <th className="p-5">الوزن</th>
                       <th className="p-5">الحالة</th>
-                      {canEdit && <th className="p-5">الإجراءات</th>}
+                      {canEdit && <th className="p-5 no-print">الإجراءات</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-50">
@@ -355,10 +383,10 @@ const App: React.FC = () => {
                           )}
                         </td>
                         {canEdit && (
-                          <td className="p-5">
+                          <td className="p-5 no-print">
                             <div className="flex justify-center gap-2">
-                              <button onClick={() => handleEditRecord(r)} className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white flex items-center justify-center transition-all"><i className="fas fa-edit text-[10px]"></i></button>
-                              <button onClick={() => handleDeleteRecord(r.autoId, r.goodsType)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-all"><i className="fas fa-trash-alt text-[10px]"></i></button>
+                              <button onClick={() => handleEditRecord(r)} className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white flex items-center justify-center transition-all shadow-sm"><i className="fas fa-edit text-[10px]"></i></button>
+                              <button onClick={() => handleDeleteRecord(r.autoId, r.goodsType)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-all shadow-sm"><i className="fas fa-trash-alt text-[10px]"></i></button>
                             </div>
                           </td>
                         )}
@@ -378,7 +406,7 @@ const App: React.FC = () => {
         {activeTab === 'releases' && <ReleasesManager releases={filteredReleases} records={filteredRecords} masterData={masterData} t={t} lang={lang} selectedMaterial={selectedMaterial} onRefresh={fetchData} onNotify={notify} currentUser={currentUser} />}
         {activeTab === 'reports' && <PeriodicReport releases={filteredReleases} records={filteredRecords} t={t} />}
         {activeTab === 'ai' && <AIInsights records={filteredRecords} releases={filteredReleases} lang={lang} />}
-        {activeTab === 'settings' && <MasterDataUpload currentData={masterData} lang={lang} setLang={setLang} onRefresh={fetchData} onNotify={notify} zoom={100} setZoom={()=>{}} fontSizes={{}} setFontSizes={()=>{}} activeTab="settings" />}
+        {activeTab === 'settings' && <MasterDataUpload currentData={masterData} lang={lang} setLang={setLang} onRefresh={fetchData} onNotify={notify} zoom={zoom} setZoom={setZoom} fontSizes={fontSizes} setFontSizes={setFontSizes} activeTab="settings" />}
       </main>
     </div>
   );

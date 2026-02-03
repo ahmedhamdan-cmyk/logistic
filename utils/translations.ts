@@ -42,6 +42,23 @@ export const translations = {
     remaining: "الرصيد المتبقي",
     tripsCount: "عدد النقلات",
 
+    // تقرير الأداء والمواقع
+    performanceReportTitle: "تقرير الأداء الدوري",
+    performanceReportSub: "تحليل الكميات والإنتاجية خلال فترة",
+    from: "من",
+    to: "إلى",
+    export: "تصدير",
+    releasedCol: "إجمالي المفرج",
+    totalExecuted: "المنفذ فعلياً",
+    stoppedCol: "المتوقف / أعطال",
+    tripsCol: "عدد النقلات",
+    siteAnalysisTitle: "تحليل كفاءة المواقع",
+    siteAnalysisPeriod: "خلال الفترة المختارة",
+    siteCol: "الموقع / المحطة",
+    addedCol: "المنفذ (طن)",
+    completionRate: "نسبة الإنجاز",
+    noDataPeriod: "لا توجد بيانات خلال هذه الفترة",
+
     // المجموعات الجديدة
     transportGroupHeader: "بيانات النقل والسيارة",
     locationGroupHeader: "بيانات الموقع والتحميل",
@@ -63,10 +80,25 @@ export const translations = {
     supplier: "المورد",
     certificateNo: "رقم الشهادة",
     pieces: "القطع",
-    newContract: "عقد جديد"
+    newContract: "عقد جديد",
+    
+    // إعدادات الواجهة
+    interfacePrefs: "تفضيلات الواجهة",
+    quickFontSize: "حجم الخط السريع",
+    language: "اللغة",
+    zoom: "تكبير الواجهة",
+    perPageFontSize: "حجم الخط لكل صفحة",
+    applyToAll: "تطبيق على الكل",
+    masterDataTitle: "البيانات الأساسية",
+    masterDataSub: "إدارة السائقين، السيارات، والمواقع",
+    uploadExcel: "رفع ملف Excel",
+    saveFinal: "حفظ البيانات نهائياً",
+    items: "عنصر",
+    name: "الاسم",
+    add: "إضافة"
   },
   en: {
-    appName: "Raw Materials Transport",
+    appName: "Transport Management System",
     selectMaterialTitle: "Select Material Type",
     soybeans: "Soybeans",
     maize: "Maize",
@@ -95,15 +127,31 @@ export const translations = {
     trip: "Trip",
     
     availableBalance: "Available Balance",
-    insufficientBalance: "Weight exceeds available release balance!",
+    insufficientBalance: "Weight exceeds available balance!",
     noReleaseFound: "No release found for this site/order!",
     syncing: "Saving...",
     
-    totalDone: "Total Done",
+    totalDone: "Total Executed",
     inTransit: "In Transit",
-    totalStopped: "Stopped",
-    remaining: "Remaining",
+    totalStopped: "Stopped / Failures",
+    remaining: "Remaining Balance",
     tripsCount: "Trips Count",
+
+    performanceReportTitle: "Performance Report",
+    performanceReportSub: "Quantity and productivity analysis",
+    from: "From",
+    to: "To",
+    export: "Export",
+    releasedCol: "Total Released",
+    totalExecuted: "Executed Weight",
+    stoppedCol: "Stopped Weight",
+    tripsCol: "Trips",
+    siteAnalysisTitle: "Site Efficiency Analysis",
+    siteAnalysisPeriod: "During selected period",
+    siteCol: "Site / Station",
+    addedCol: "Executed (Ton)",
+    completionRate: "Completion %",
+    noDataPeriod: "No data found for this period",
 
     transportGroupHeader: "Transport & Vehicle Data",
     locationGroupHeader: "Location & Loading Data",
@@ -124,7 +172,21 @@ export const translations = {
     supplier: "Supplier",
     certificateNo: "Cert. No",
     pieces: "Pieces",
-    newContract: "New Contract"
+    newContract: "New Contract",
+
+    interfacePrefs: "Interface Preferences",
+    quickFontSize: "Quick Font Size",
+    language: "Language",
+    zoom: "Interface Zoom",
+    perPageFontSize: "Per-page Font Size",
+    applyToAll: "Apply to all",
+    masterDataTitle: "Master Data",
+    masterDataSub: "Manage drivers, cars, and sites",
+    uploadExcel: "Upload Excel",
+    saveFinal: "Save Changes",
+    items: "items",
+    name: "Name",
+    add: "Add"
   }
 };
 

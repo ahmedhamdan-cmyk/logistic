@@ -57,7 +57,7 @@ const TransportForm: React.FC<Props> = ({ existingData = [], masterData, release
     carNumber: '',
     driverName: '',
     driverPhone: '',
-    goodsType: selectedMaterial === 'maize' ? 'ذرة صفراء' : '',
+    goodsType: selectedMaterial === 'maize' ? 'ذرة صفراء' : (selectedMaterial === 'soy' ? 'صويا' : ''),
     orderNo: '',
     contractorName: '',
     waybillNo: '',
@@ -192,6 +192,18 @@ const TransportForm: React.FC<Props> = ({ existingData = [], masterData, release
            <div className="flex-1">
              <AutocompleteInput label={t.orderNo} name="orderNo" value={formData.orderNo || ''} onChange={handleChange} suggestions={masterData.orderNumbers || []} placeholder="رقم أمر التوريد" required />
            </div>
+        </div>
+
+        {/* Notes Section */}
+        <div className="bg-white p-6 md:p-8 rounded-[40px] border border-gray-100 shadow-sm mb-6">
+           <label className="text-[10px] font-black text-gray-400 uppercase px-2 block mb-2">{t.notes}</label>
+           <textarea 
+             name="notes" 
+             value={formData.notes || ''} 
+             onChange={handleChange} 
+             placeholder="أدخل أي ملاحظات حول هذه النقلة هنا..." 
+             className="w-full bg-gray-50 p-4 rounded-2xl font-bold outline-none border-2 border-transparent focus:border-indigo-100 min-h-[100px] resize-none"
+           />
         </div>
 
         <div className="flex flex-row-reverse gap-3 pb-20 no-print">

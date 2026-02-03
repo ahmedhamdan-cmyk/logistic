@@ -142,6 +142,18 @@ const SoyTransportForm: React.FC<Props> = ({ existingData = [], masterData, rele
             <div className="flex flex-col gap-2"><label className="text-xs font-black text-slate-500 uppercase text-right">رقم البوليصة</label><input required type="text" name="waybillNo" value={formData.waybillNo} onChange={handleChange} className="w-full bg-slate-50 border-none p-5 rounded-2xl font-bold outline-none" /></div>
           </div>
           <div className="flex flex-col gap-2"><label className="text-xs font-black text-slate-500 uppercase text-right">موقع التعتيق</label><AutocompleteInput label="" name="unloadingSite" value={formData.unloadingSite || ''} onChange={handleChange} suggestions={unloadingSuggestions} placeholder="موقع التفريغ" required /></div>
+          
+          <div className="flex flex-col gap-2">
+             <label className="text-xs font-black text-slate-500 uppercase text-right">ملاحظات</label>
+             <textarea 
+               name="notes" 
+               value={formData.notes || ''} 
+               onChange={handleChange} 
+               placeholder="أضف ملاحظاتك هنا..." 
+               className="w-full bg-slate-50 border-none p-5 rounded-2xl font-bold outline-none min-h-[100px] resize-none"
+             />
+          </div>
+
           <div className="flex flex-row-reverse justify-between items-center pt-12 border-t border-slate-50 no-print">
             <button disabled={loading || !isWeightValid} type="submit" className="px-12 md:px-32 py-5 rounded-[26px] font-black text-base shadow-2xl transition-all active:scale-95 bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">
               {loading ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-save"></i>} {editRecord ? 'تعديل السجل' : 'اعتماد وحفظ فوري'}

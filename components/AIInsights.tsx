@@ -1,118 +1,74 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { TransportRecord, Release } from '../types';
-import { Language, translations } from '../utils/translations';
 
 interface Props {
   records: TransportRecord[];
   releases: Release[];
-  lang: Language;
+  lang: 'ar' | 'en';
 }
 
 const AIInsights: React.FC<Props> = ({ records, releases, lang }) => {
-  const [analysis, setAnalysis] = useState<string | null>(null);
+  const [insight, setInsight] = useState<string>('');
   const [loading, setLoading] = useState(false);
-  const t = translations[lang];
 
-  const generateAnalysis = async () => {
+  const generateInsight = async () => {
     setLoading(true);
     try {
       const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      
-      // إعداد البيانات للذكاء الاصطناعي بشكل ملخص
-      const summary = {
-        totalTrips: records.length,
-        totalWeight: records.reduce((s, r) => s + (r.weight || 0), 0),
-        sites: Array.from(new Set(records.map(r => r.unloadingSite))),
-        contractors: Array.from(new Set(records.map(r => r.contractorName))),
-        topContractor: records.reduce((acc: any, curr) => {
-          acc[curr.contractorName] = (acc[curr.contractorName] || 0) + 1;
-          return acc;
-        }, {})
-      };
-
       const prompt = `
-        حلل بيانات نقل الخامات التالية وقدم تقريراً احترافياً مختصراً باللغة ${lang === 'ar' ? 'العربية' : 'الإنجليزية'}:
-        - إجمالي النقلات: ${summary.totalTrips}
-        - إجمالي الأوزان: ${summary.totalWeight} طن
-        - عدد المواقع النشطة: ${summary.sites.length}
-        - قائمة المواقع: ${summary.sites.join(', ')}
-        - قائمة المقاولين: ${summary.contractors.join(', ')}
+        بصفتك محلل بيانات خبير في نظام إدارة نقل الخامات، قم بتحليل البيانات التالية وقدم نصيحة واحدة ذكية ومختصرة جداً (سطر واحد):
+        - عدد النقلات الحالية: ${records.length}
+        - إجمالي عدد الإفراجات: ${releases.length}
+        - تفاصيل النقلات: ${JSON.stringify(records.slice(0, 10).map(r => ({ site: r.unloadingSite, weight: r.weight, status: r.status })))}
         
-        المطلوب:
-        1. تقييم عام لمستوى الإنجاز.
-        2. ملاحظات حول توزيع النقلات بين المواقع.
-        3. توصيات لتحسين كفاءة النقل وتقليل الوقت.
+        اللغة المطلوبة للرد: ${lang === 'ar' ? 'العربية' : 'الانجليزية'}.
+        اجعل الرد مشجعاً ومهنياً.
       `;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: "gemini-3-flash-preview",
         contents: prompt,
       });
 
-      setAnalysis(response.text || '');
+      setInsight(response.text || (lang === 'ar' ? 'البيانات مستقرة حالياً.' : 'Data is stable.'));
     } catch (error) {
-      console.error("AI Analysis Error:", error);
-      setAnalysis(lang === 'ar' ? "عذراً، فشل في الاتصال بذكاء المنصة." : "Sorry, AI connection failed.");
+      setInsight(lang === 'ar' ? 'جاهز لتحليل بياناتك القادمة!' : 'Ready to analyze your next data!');
     } finally {
       setLoading(false);
     }
   };
 
+  useEffect(() => {
+    if (records.length > 0) generateInsight();
+  }, [records.length]);
+
   return (
-    <div className="bg-white p-8 rounded-[40px] shadow-2xl border border-indigo-100 animate-in fade-in zoom-in duration-500 overflow-hidden relative">
-      <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-3xl -mr-16 -mt-16"></div>
+    <div className="bg-gradient-to-br from-slate-900 to-indigo-900 p-8 rounded-[40px] shadow-2xl border border-white/10 relative overflow-hidden group">
+      <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 blur-3xl rounded-full -mr-16 -mt-16"></div>
       
-      <div className="flex flex-col md:flex-row items-center justify-between mb-8 gap-6 relative z-10">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-xl shadow-indigo-200">
-            <i className="fas fa-brain text-2xl"></i>
-          </div>
-          <div className="text-right">
-            <h3 className="text-2xl font-black text-slate-800">{lang === 'ar' ? 'محلل الذكاء الاصطناعي' : 'AI Operational Insights'}</h3>
-            <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">{lang === 'ar' ? 'تحليل ذكي للبيانات التشغيلية' : 'Smart operational data analysis'}</p>
-          </div>
+      <div className="flex flex-col md:flex-row items-center gap-6 relative z-10">
+        <div className={`w-16 h-16 rounded-3xl flex items-center justify-center text-3xl shadow-2xl transition-all duration-500 ${loading ? 'bg-indigo-500 animate-pulse text-white' : 'bg-white/10 text-indigo-400 group-hover:scale-110'}`}>
+          <i className={`fas ${loading ? 'fa-sync-alt fa-spin' : 'fa-brain'}`}></i>
         </div>
         
+        <div className="flex-1 text-right">
+          <h4 className="text-xs font-black text-indigo-300 uppercase tracking-widest mb-1">
+            {lang === 'ar' ? 'رؤية الذكاء الاصطناعي' : 'AI Smart Insights'}
+          </h4>
+          <p className="text-white font-bold leading-relaxed">
+            {loading ? (lang === 'ar' ? 'جاري تحليل الأنماط والبيانات...' : 'Analyzing patterns...') : insight}
+          </p>
+        </div>
+
         <button 
-          onClick={generateAnalysis}
-          disabled={loading || records.length === 0}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-4 rounded-2xl font-black text-sm transition-all shadow-xl shadow-indigo-100 flex items-center gap-3 disabled:opacity-50"
+          onClick={generateInsight}
+          disabled={loading}
+          className="bg-white/10 hover:bg-white/20 text-white px-6 py-3 rounded-2xl text-[10px] font-black transition-all border border-white/5 active:scale-95"
         >
-          {loading ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-wand-sparkles"></i>}
-          {lang === 'ar' ? 'توليد رؤى ذكية' : 'Generate Smart Insights'}
+          {lang === 'ar' ? 'تحديث التحليل' : 'Refresh'}
         </button>
-      </div>
-
-      <div className="relative z-10">
-        {!analysis && !loading && (
-          <div className="py-20 text-center border-2 border-dashed border-slate-100 rounded-[30px] bg-slate-50/30">
-            <i className="fas fa-chart-line text-4xl text-slate-200 mb-4"></i>
-            <p className="text-slate-400 font-bold">{lang === 'ar' ? 'اضغط على الزر أعلاه لبدء تحليل البيانات الحالية' : 'Click the button above to start analyzing current data'}</p>
-          </div>
-        )}
-
-        {loading && (
-          <div className="py-20 text-center space-y-4">
-            <div className="flex justify-center gap-2">
-              <div className="w-3 h-3 bg-indigo-600 rounded-full animate-bounce delay-75"></div>
-              <div className="w-3 h-3 bg-indigo-600 rounded-full animate-bounce delay-150"></div>
-              <div className="w-3 h-3 bg-indigo-600 rounded-full animate-bounce delay-300"></div>
-            </div>
-            <p className="text-indigo-600 font-black animate-pulse">{lang === 'ar' ? 'جاري معالجة البيانات وبناء الرؤى...' : 'Processing data and building insights...'}</p>
-          </div>
-        )}
-
-        {analysis && (
-          <div className="p-8 bg-indigo-50/50 rounded-[30px] border border-indigo-100 text-slate-700 leading-relaxed whitespace-pre-line text-right font-medium">
-            <div className="flex justify-between items-start mb-4">
-               <span className="bg-indigo-600 text-white text-[10px] px-3 py-1 rounded-full font-black uppercase">التقرير الذكي</span>
-               <button onClick={() => setAnalysis(null)} className="text-slate-300 hover:text-red-500 transition-colors"><i className="fas fa-times"></i></button>
-            </div>
-            {analysis}
-          </div>
-        )}
       </div>
     </div>
   );
