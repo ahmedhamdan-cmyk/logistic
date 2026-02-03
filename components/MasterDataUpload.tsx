@@ -1,9 +1,8 @@
 
-
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { transportService } from '../firebase';
-import { MasterData } from '../types';
+import { MasterData, AppUser, UserRole } from '../types';
 import { ToastType } from './Toast';
 import { Language, translations } from '../utils/translations';
 
@@ -29,6 +28,10 @@ const MasterDataUpload: React.FC<Props> = ({
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const [newItemValue, setNewItemValue] = useState('');
   
+  // حالات إدارة المستخدمين
+  const [showUserForm, setShowUserForm] = useState(false);
+  const [newUser, setNewUser] = useState<AppUser>({ name: '', pin: '', role: 'viewer', allowedMaterials: 'الكل' });
+
   const [draftData, setDraftData] = useState<MasterData>(currentData);
   const [hasChanges, setHasChanges] = useState(false);
 
@@ -53,21 +56,33 @@ const MasterDataUpload: React.FC<Props> = ({
         const ws = wb.Sheets[wb.SheetNames[0]];
         const data = XLSX.utils.sheet_to_json(ws) as any[];
 
-        const extract = (keys: string[]) => Array.from(new Set(data.map(item => {
+        const extractStrings = (keys: string[]) => Array.from(new Set(data.map(item => {
           for(let k of keys) if(item[k]) return String(item[k]).trim();
           return null;
-        }).filter(Boolean)));
+        }).filter(Boolean))) as string[];
 
-        // @google/genai fix: Added missing users and items properties to MasterData construction to ensure they are not dropped
+        // استخراج المستخدمين بناءً على مسميات الأعمدة في الصورة
+        const extractedUsers: AppUser[] = data.map(item => {
+          const name = item['الاسم'] || item['Name'];
+          const pin = item['PIN'] || item['pin'];
+          if (!name || !pin) return null;
+          return {
+            name: String(name).trim(),
+            pin: String(pin).trim(),
+            role: (String(item['الصلاحية'] || item['role'] || 'viewer')).toLowerCase() as UserRole,
+            allowedMaterials: item['الأصناف المسموحة'] || item['allowedMaterials'] || 'الكل'
+          };
+        }).filter(Boolean) as AppUser[];
+
         const newData: MasterData = {
-          drivers: Array.from(new Set([...(draftData.drivers || []), ...extract(['السائق', 'Driver'])])),
-          cars: Array.from(new Set([...(draftData.cars || []), ...extract(['السيارة', 'Car'])])),
-          loadingSites: Array.from(new Set([...(draftData.loadingSites || []), ...extract(['التحميل', 'Loading'])])),
-          unloadingSites: Array.from(new Set([...(draftData.unloadingSites || []), ...extract(['التفريغ', 'Unloading'])])),
-          goodsTypes: Array.from(new Set([...(draftData.goodsTypes || []), ...extract(['البضاعة', 'Goods'])])),
-          orderNumbers: Array.from(new Set([...(draftData.orderNumbers || []), ...extract(['أمر التوريد', 'Order'])])),
-          contractors: Array.from(new Set([...(draftData.contractors || []), ...extract(['المقاول', 'Contractor'])])),
-          users: draftData.users || [],
+          drivers: Array.from(new Set([...(draftData.drivers || []), ...extractStrings(['السائق', 'Driver'])])),
+          cars: Array.from(new Set([...(draftData.cars || []), ...extractStrings(['السيارة', 'Car'])])),
+          loadingSites: Array.from(new Set([...(draftData.loadingSites || []), ...extractStrings(['التحميل', 'Loading'])])),
+          unloadingSites: Array.from(new Set([...(draftData.unloadingSites || []), ...extractStrings(['التفريغ', 'Unloading'])])),
+          goodsTypes: Array.from(new Set([...(draftData.goodsTypes || []), ...extractStrings(['البضاعة', 'Goods'])])),
+          orderNumbers: Array.from(new Set([...(draftData.orderNumbers || []), ...extractStrings(['أمر التوريد', 'Order'])])),
+          contractors: Array.from(new Set([...(draftData.contractors || []), ...extractStrings(['المقاول', 'Contractor'])])),
+          users: extractedUsers.length > 0 ? [...(draftData.users || []), ...extractedUsers] : (draftData.users || []),
           items: draftData.items || []
         };
         
@@ -75,7 +90,7 @@ const MasterDataUpload: React.FC<Props> = ({
         setHasChanges(true);
         onNotify?.(lang === 'ar' ? 'تم دمج البيانات بنجاح' : 'Data merged successfully', 'info');
       } catch (err) {
-        onNotify?.('Error', 'error');
+        onNotify?.('Error loading file', 'error');
       } finally {
         setLoading(false);
       }
@@ -88,6 +103,14 @@ const MasterDataUpload: React.FC<Props> = ({
     setDraftData({
       ...draftData,
       [category]: list.filter(item => item !== itemToRemove)
+    });
+    setHasChanges(true);
+  };
+
+  const removeUser = (pin: string) => {
+    setDraftData({
+      ...draftData,
+      users: (draftData.users || []).filter(u => u.pin !== pin)
     });
     setHasChanges(true);
   };
@@ -109,16 +132,38 @@ const MasterDataUpload: React.FC<Props> = ({
     setHasChanges(true);
   };
 
+  const handleAddUser = () => {
+    if (!newUser.name || !newUser.pin) {
+        onNotify?.(lang === 'ar' ? 'يرجى إكمال بيانات المستخدم' : 'Please complete user data', 'warning');
+        return;
+    }
+    
+    const users = draftData.users || [];
+    // منع تكرار الـ PIN
+    if (users.some(u => u.pin === String(newUser.pin).trim())) {
+      onNotify?.(lang === 'ar' ? 'هذا الكود السري مسجل لمستخدم آخر' : 'This PIN is already in use', 'error');
+      return;
+    }
+
+    setDraftData({
+        ...draftData,
+        users: [...users, { ...newUser, pin: String(newUser.pin).trim() }]
+    });
+    setNewUser({ name: '', pin: '', role: 'viewer', allowedMaterials: 'الكل' });
+    setShowUserForm(false);
+    setHasChanges(true);
+  };
+
   const saveAllChanges = async () => {
     setLoading(true);
     try {
-      if (onLocalUpdate) onLocalUpdate(draftData);
       await transportService.saveMasterData(draftData);
+      if (onLocalUpdate) onLocalUpdate(draftData);
       setHasChanges(false);
       if (onRefresh) onRefresh();
-      onNotify?.(lang === 'ar' ? 'تم الحفظ بنجاح' : 'Saved successfully', 'success');
+      onNotify?.(lang === 'ar' ? 'تم حفظ البيانات والمستخدمين بنجاح' : 'Users and data saved successfully', 'success');
     } catch (e) {
-      onNotify?.('Error', 'error');
+      onNotify?.('Error saving', 'error');
     } finally {
       setLoading(false);
     }
@@ -159,23 +204,117 @@ const MasterDataUpload: React.FC<Props> = ({
     { id: 'settings', label: t.settings },
   ];
 
+  const draftUsers = draftData.users || [];
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 mb-10">
-      {/* Interface Preferences Card */}
+    <div className="space-y-8 animate-in fade-in duration-500 mb-10 text-right">
+      
+      {/* إدارة المستخدمين */}
       <div className="bg-white p-6 md:p-8 rounded-[40px] shadow-2xl border border-gray-100">
-        <div className="flex items-center gap-4 mb-8">
+        <div className="flex flex-row-reverse justify-between items-center mb-8 gap-4">
+          <div className="flex flex-row-reverse items-center gap-4">
+            <div className="w-12 h-12 bg-indigo-50 rounded-2xl flex items-center justify-center text-indigo-600">
+              <i className="fas fa-users-cog text-xl"></i>
+            </div>
+            <div className="text-right">
+              <h3 className="text-xl font-black text-gray-800">إدارة مستخدمي المنصة</h3>
+              <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">تحكم في صلاحيات الوصول والأقسام</p>
+            </div>
+          </div>
+          <button 
+            onClick={() => setShowUserForm(!showUserForm)}
+            className="bg-indigo-600 text-white px-6 py-3 rounded-2xl font-black text-xs shadow-lg hover:bg-indigo-700 transition-all flex items-center gap-2"
+          >
+            <i className={`fas ${showUserForm ? 'fa-times' : 'fa-user-plus'}`}></i>
+            {showUserForm ? 'إلغاء' : 'إضافة مستخدم'}
+          </button>
+        </div>
+
+        {showUserForm && (
+            <div className="mb-10 p-6 bg-slate-50 rounded-[30px] border border-indigo-100 animate-in slide-in-from-top-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="space-y-1.5">
+                        <label className="text-[10px] font-black text-gray-400 px-2 uppercase">الاسم (كما في الشيت)</label>
+                        <input type="text" placeholder="مثلاً: أحمد محمد" className="w-full p-3 rounded-xl border-none shadow-sm font-bold text-sm" value={newUser.name} onChange={e => setNewUser({...newUser, name: e.target.value})} />
+                    </div>
+                    <div className="space-y-1.5">
+                        <label className="text-[10px] font-black text-gray-400 px-2 uppercase">رمز الدخول (PIN)</label>
+                        <input type="text" placeholder="••••" className="w-full p-3 rounded-xl border-none shadow-sm font-mono font-bold text-sm text-center tracking-[0.5em]" value={newUser.pin} onChange={e => setNewUser({...newUser, pin: e.target.value})} />
+                    </div>
+                    <div className="space-y-1.5">
+                        <label className="text-[10px] font-black text-gray-400 px-2 uppercase">الصلاحية</label>
+                        <select className="w-full p-3 rounded-xl border-none shadow-sm font-bold text-sm outline-none" value={newUser.role} onChange={e => setNewUser({...newUser, role: e.target.value as UserRole})}>
+                            <option value="admin">مدير (Admin)</option>
+                            <option value="editor">مدخل بيانات (Editor)</option>
+                            <option value="viewer">مشاهد فقط (Viewer)</option>
+                        </select>
+                    </div>
+                    <div className="space-y-1.5">
+                        <label className="text-[10px] font-black text-gray-400 px-2 uppercase">الأصناف المسموحة</label>
+                        <select className="w-full p-3 rounded-xl border-none shadow-sm font-bold text-sm outline-none" value={newUser.allowedMaterials} onChange={e => setNewUser({...newUser, allowedMaterials: e.target.value})}>
+                            <option value="الكل">الكل</option>
+                            <option value="صويا">صويا</option>
+                            <option value="ذرة">ذرة</option>
+                        </select>
+                    </div>
+                </div>
+                <div className="mt-6 flex justify-end">
+                    <button onClick={handleAddUser} className="bg-emerald-600 text-white px-10 py-3 rounded-xl font-black text-xs shadow-md hover:bg-emerald-700 transition-all">تأكيد الإضافة</button>
+                </div>
+            </div>
+        )}
+
+        <div className="overflow-x-auto bg-white rounded-[30px] border border-gray-50">
+            <table className="w-full text-center">
+                <thead className="bg-slate-50 text-[10px] font-black uppercase text-gray-400">
+                    <tr>
+                        <th className="p-4">الاسم</th>
+                        <th className="p-4">PIN</th>
+                        <th className="p-4">الصلاحية</th>
+                        <th className="p-4">الأصناف المتاحة</th>
+                        <th className="p-4">إجراء</th>
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                    {draftUsers.map((user, i) => (
+                        <tr key={i} className="hover:bg-indigo-50/20 transition-colors">
+                            <td className="p-4 font-black text-gray-700 text-sm">{user.name}</td>
+                            <td className="p-4 font-mono font-bold text-indigo-600 text-sm">{user.pin}</td>
+                            <td className="p-4">
+                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase ${user.role === 'admin' ? 'bg-red-50 text-red-600' : user.role === 'editor' ? 'bg-blue-50 text-blue-600' : 'bg-slate-100 text-slate-500'}`}>
+                                    {user.role}
+                                </span>
+                            </td>
+                            <td className="p-4 font-bold text-xs text-gray-500">{user.allowedMaterials}</td>
+                            <td className="p-4">
+                                <button onClick={() => removeUser(user.pin)} className="text-red-300 hover:text-red-500 transition-colors">
+                                    <i className="fas fa-trash-alt text-xs"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    ))}
+                    {draftUsers.length === 0 && (
+                        <tr><td colSpan={5} className="p-10 text-slate-300 italic">لا يوجد مستخدمون مسجلون</td></tr>
+                    )}
+                </tbody>
+            </table>
+        </div>
+      </div>
+
+      {/* Interface Preferences */}
+      <div className="bg-white p-6 md:p-8 rounded-[40px] shadow-2xl border border-gray-100">
+        <div className="flex flex-row-reverse items-center gap-4 mb-8">
           <div className="w-12 h-12 bg-indigo-50 rounded-2xl flex items-center justify-center text-indigo-600">
             <i className="fas fa-desktop text-xl"></i>
           </div>
-          <div>
+          <div className="text-right">
             <h3 className="text-xl font-black text-gray-800">{t.interfacePrefs}</h3>
             <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">{lang === 'ar' ? 'تخصيص العرض والخطوط لكل صفحة' : 'Customize view and fonts per page'}</p>
           </div>
         </div>
 
-        {/* أداة التحكم السريع المضافة للإعدادات */}
-        <div className="mb-8 p-6 bg-indigo-900 rounded-[30px] shadow-xl text-white flex flex-col md:flex-row items-center justify-between gap-4">
-           <div className="flex items-center gap-4">
+        <div className="mb-8 p-6 bg-indigo-900 rounded-[30px] shadow-xl text-white flex flex-col md:flex-row-reverse items-center justify-between gap-4">
+           <div className="flex flex-row-reverse items-center gap-4">
               <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center text-amber-400">
                 <i className="fas fa-font"></i>
               </div>
@@ -194,9 +333,8 @@ const MasterDataUpload: React.FC<Props> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
           <div className="space-y-6">
-            {/* Language Switch */}
             <div className="space-y-4">
-              <label className="text-xs font-black text-gray-500 flex items-center gap-2">
+              <label className="text-xs font-black text-gray-500 flex flex-row-reverse items-center gap-2">
                 <i className="fas fa-globe text-indigo-400"></i> {t.language}
               </label>
               <div className="flex p-1 bg-gray-100 rounded-2xl">
@@ -215,9 +353,8 @@ const MasterDataUpload: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Page Zoom Level (Layout) */}
             <div className="space-y-4">
-              <label className="text-xs font-black text-gray-500 flex items-center gap-2">
+              <label className="text-xs font-black text-gray-500 flex flex-row-reverse items-center gap-2">
                 <i className="fas fa-expand text-indigo-400"></i> {t.zoom}
               </label>
               <div className="flex items-center gap-4 p-2 bg-gray-50 rounded-2xl">
@@ -232,10 +369,9 @@ const MasterDataUpload: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Granular Font Size Controls */}
           <div className="space-y-4">
-             <div className="flex justify-between items-center mb-2">
-                <label className="text-xs font-black text-gray-500 flex items-center gap-2">
+             <div className="flex flex-row-reverse justify-between items-center mb-2">
+                <label className="text-xs font-black text-gray-500 flex flex-row-reverse items-center gap-2">
                   <i className="fas fa-font text-indigo-400"></i> {t.perPageFontSize}
                 </label>
                 <button onClick={applyFontSizeToAll} className="text-[9px] font-black bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-lg hover:bg-indigo-600 hover:text-white transition-all">
@@ -245,7 +381,7 @@ const MasterDataUpload: React.FC<Props> = ({
              
              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50 p-4 rounded-3xl max-h-[250px] overflow-y-auto no-scrollbar border border-gray-100">
                 {viewNames.map(view => (
-                  <div key={view.id} className="bg-white p-3 rounded-2xl shadow-sm border border-gray-50 flex items-center justify-between">
+                  <div key={view.id} className="bg-white p-3 rounded-2xl shadow-sm border border-gray-50 flex flex-row-reverse items-center justify-between">
                     <span className="text-[10px] font-bold text-gray-600">{view.label}</span>
                     <div className="flex items-center gap-3">
                        <button onClick={() => updateViewFontSize(view.id, -1)} className="w-7 h-7 bg-gray-100 rounded-lg flex items-center justify-center text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors">
@@ -263,12 +399,12 @@ const MasterDataUpload: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Master Data Card */}
+      {/* Master Data */}
       <div className="bg-white p-6 md:p-8 rounded-[40px] shadow-2xl border border-gray-100">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col md:flex-row-reverse justify-between items-start md:items-center mb-8 gap-4">
+          <div className="flex flex-row-reverse items-center gap-4">
             <div className="w-12 h-12 bg-indigo-50 rounded-2xl flex items-center justify-center text-indigo-600"><i className="fas fa-cog text-xl"></i></div>
-            <div><h3 className="text-xl font-black text-gray-800">{t.masterDataTitle}</h3><p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">{t.masterDataSub}</p></div>
+            <div className="text-right"><h3 className="text-xl font-black text-gray-800">{t.masterDataTitle}</h3><p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">{t.masterDataSub}</p></div>
           </div>
           
           {hasChanges && (
@@ -299,15 +435,15 @@ const MasterDataUpload: React.FC<Props> = ({
               {categories.map((cat) => (
                 <div key={cat.key} className="relative">
                   <div className="flex gap-2">
-                    <button onClick={() => setActiveDropdown(activeDropdown === cat.key ? null : cat.key)} className={`flex-1 flex items-center justify-between p-4 rounded-2xl transition-all border ${activeDropdown === cat.key ? 'bg-indigo-900 text-white border-indigo-900 shadow-xl' : 'bg-white border-gray-100 text-gray-700 shadow-sm'}`}>
-                      <div className="flex items-center gap-3">
+                    <button onClick={() => setActiveDropdown(activeDropdown === cat.key ? null : cat.key)} className={`flex-1 flex flex-row-reverse items-center justify-between p-4 rounded-2xl transition-all border ${activeDropdown === cat.key ? 'bg-indigo-900 text-white border-indigo-900 shadow-xl' : 'bg-white border-gray-100 text-gray-700 shadow-sm'}`}>
+                      <div className="flex flex-row-reverse items-center gap-3">
                         <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${activeDropdown === cat.key ? 'bg-white/20' : 'bg-indigo-50 text-indigo-500'}`}><i className={`fas ${cat.icon} text-sm`}></i></div>
-                        <div className={`${lang === 'ar' ? 'text-right' : 'text-left'}`}>
+                        <div className="text-right">
                           <p className={`text-[9px] font-black uppercase tracking-tighter ${activeDropdown === cat.key ? 'text-indigo-200' : 'text-gray-400'}`}>{cat.label}</p>
                           <p className="text-xs font-black">{cat.count} {t.items}</p>
                         </div>
                       </div>
-                      <i className={`fas fa-chevron-left text-[10px] transition-transform ${activeDropdown === cat.key ? '-rotate-90' : ''}`}></i>
+                      <i className={`fas fa-chevron-right text-[10px] transition-transform ${activeDropdown === cat.key ? 'rotate-90' : ''}`}></i>
                     </button>
                     <button onClick={() => { setAddingTo(addingTo === cat.key ? null : cat.key); setNewItemValue(''); }} className={`w-12 rounded-2xl flex items-center justify-center border transition-all ${addingTo === cat.key ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-white border-gray-100 text-amber-500 shadow-sm'}`}>
                       <i className={`fas ${addingTo === cat.key ? 'fa-times' : 'fa-plus'}`}></i>
@@ -315,8 +451,8 @@ const MasterDataUpload: React.FC<Props> = ({
                   </div>
 
                   {addingTo === cat.key && (
-                    <div className="mt-2 bg-amber-50 p-3 rounded-2xl border border-amber-100 flex gap-2 animate-in slide-in-from-top-2 z-10 relative">
-                      <input autoFocus type="text" placeholder={t.name + "..."} className="flex-1 p-3 rounded-xl text-xs font-bold border border-amber-200 outline-none" value={newItemValue} onChange={(e) => setNewItemValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleManualAdd(cat.key)}/>
+                    <div className="mt-2 bg-amber-50 p-3 rounded-2xl border border-amber-100 flex flex-row-reverse gap-2 animate-in slide-in-from-top-2 z-10 relative">
+                      <input autoFocus type="text" placeholder={t.name + "..."} className="flex-1 p-3 rounded-xl text-xs font-bold border border-amber-200 outline-none text-right" value={newItemValue} onChange={(e) => setNewItemValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleManualAdd(cat.key)}/>
                       <button onClick={() => handleManualAdd(cat.key)} className="bg-amber-600 text-white px-4 py-2 rounded-xl text-xs font-black">{t.add}</button>
                     </div>
                   )}
@@ -325,7 +461,7 @@ const MasterDataUpload: React.FC<Props> = ({
                     <div className="mt-2 bg-white border border-gray-100 rounded-2xl shadow-2xl overflow-hidden z-20 relative max-h-60 overflow-y-auto animate-in fade-in slide-in-from-top-2">
                       <div className="p-2 divide-y divide-gray-50">
                         {(draftData[cat.key] as string[] || []).map((item, idx) => (
-                          <div key={idx} className="flex items-center justify-between p-3 hover:bg-gray-50 group rounded-xl transition-colors">
+                          <div key={idx} className="flex flex-row-reverse items-center justify-between p-3 hover:bg-gray-50 group rounded-xl transition-colors">
                             <span className="text-xs font-bold text-gray-700">{item}</span>
                             <button onClick={() => removeItem(cat.key, item)} className="w-8 h-8 rounded-lg flex items-center justify-center text-red-200 hover:text-red-500"><i className="fas fa-times text-[10px]"></i></button>
                           </div>
